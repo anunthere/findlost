@@ -58,3 +58,16 @@ create policy "anyone can send a tip" on tips for insert with check (true);
 create policy "ad owner or admin reads tips" on tips for select
   using (is_admin() or exists (select 1 from ads where ads.id = tips.ad_id and ads.owner = auth.uid()));
 grant insert on tips to anon;
+
+-- Feedback: anyone can send; only the team reads and updates it
+create table if not exists feedback (
+  id text primary key,
+  data jsonb not null,
+  status text default 'new',
+  created_at timestamptz default now()
+);
+alter table feedback enable row level security;
+create policy "anyone can send feedback" on feedback for insert with check (status = 'new');
+create policy "team reads feedback"      on feedback for select using (is_admin());
+create policy "team updates feedback"    on feedback for update using (is_admin());
+grant insert on feedback to anon;

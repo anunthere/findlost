@@ -205,6 +205,7 @@ header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1
   <h2>Deep Dive console</h2>
   <p class="muted small" style="margin:6px 0 0">For the FindLost team. Open a case, add expert judgement and field reports. Every change updates the map and the case owner's timeline.</p>
   <div id="teamGate"></div>
+  <div id="fbInbox"></div>
   <div id="teamBody" hidden>
     <label for="teamCase">Case</label><select id="teamCase"></select>
     <div id="teamCaseBox"></div>
@@ -418,7 +419,7 @@ header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1
 <!-- ===== MORE (mobile) ===== -->
 <main id="v-more" class="page" hidden>
   <h1>More</h1>
-  <div class="morelist"><a href="#whatif">What-if scenarios</a><a href="#agents">Send a search agent</a><a href="#plans">Plans and Deep Dive</a><a href="#about">How it works</a><a href="#team" id="teamLink2" hidden>Team console</a><a href="#" id="calmLink">Take a calm minute</a></div>
+  <div class="morelist"><a href="#whatif">What-if scenarios</a><a href="#agents">Send a search agent</a><a href="#plans">Plans and Deep Dive</a><a href="#about">How it works</a><a href="#team" id="teamLink2" hidden>Team console</a><a href="#" id="calmLink">Take a calm minute</a><a href="#" data-fb>Give feedback or report a problem</a></div>
 </main>
 
 <!-- ===== ABOUT ===== -->
@@ -460,7 +461,7 @@ footer{border-top:1px solid var(--line);padding:14px 16px;font-size:13px;color:v
 @keyframes fall{to{transform:translateY(105vh) rotate(540deg)}}
 </style>
 <footer>
-  <b>Disclaimer:</b> FindLost is a beta hobby project built with AI from Anuran Gayali's prompts. It cannot promise you will find your item. It guides your search in a scientific way. Odds are rough estimates. In an emergency, call 112. Contact: <span id="mailTxt"></span> · WhatsApp +91 91564 91988 · <a href="#about">How it works</a>
+  <b>Disclaimer:</b> FindLost is a beta hobby project built with AI from Anuran Gayali's prompts. It cannot promise you will find your item. It guides your search in a scientific way. Odds are rough estimates. In an emergency, call 112. Contact: <span id="mailTxt"></span> · WhatsApp +91 91564 91988 · <a href="#about">How it works</a> · <a href="#" data-fb>Give feedback</a>
 </footer>
 
 <div class="modal" id="acctModal" role="dialog" aria-modal="true" aria-labelledby="acctTitle"><div class="box">
@@ -475,6 +476,18 @@ footer{border-top:1px solid var(--line);padding:14px 16px;font-size:13px;color:v
   <p class="small">Breathe in as the circle grows. Breathe out as it shrinks. Do this five times. Your search will still be here.</p>
   <p class="small muted" id="calmMsg"></p>
   <a id="musicLink" href="https://www.youtube.com/results?search_query=calm+relaxing+instrumental+music" target="_blank" rel="noopener"><button class="ghost" style="width:100%">Play calm music on YouTube</button></a>
+</div></div>
+<div class="modal" id="fbModal" role="dialog" aria-modal="true" aria-labelledby="fbTitle"><div class="box">
+  <button class="ghost sm x" data-close>Close</button>
+  <h3 id="fbTitle">Tell us what you think</h3>
+  <p class="muted tiny">We read every message and use it to improve FindLost.</p>
+  <label for="fbType">What is it about</label>
+  <select id="fbType"><option value="idea">An idea or something missing</option><option value="bug">Something didn't work</option><option value="wrong">The search pointed to the wrong place</option><option value="found">I found my item, here's how</option><option value="praise">Something I liked</option><option value="other">Something else</option></select>
+  <label for="fbText">Your message</label><textarea id="fbText" maxlength="2000" placeholder="Write in any language"></textarea>
+  <label>How helpful was FindLost?</label><div class="row" id="fbStars" style="gap:6px"></div>
+  <label for="fbContact">Email or WhatsApp, if you want a reply (optional)</label><input id="fbContact"/>
+  <label><input type="checkbox" id="fbCtx" checked/> Include what I was doing (page, city, case, last search steps). No photos or phone numbers.</label>
+  <button id="fbSend" style="width:100%;margin-top:12px">Send</button><div id="fbOut" class="small"></div>
 </div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -533,6 +546,9 @@ const Cloud={db:null,user:null,
   async stats(){if(!this.db) return [];const {data,error}=await this.db.from('outcome_stats').select('*');if(error){console.warn(error);return []}return data||[]},
   async addTip(t){if(!this.db) return false;const {error}=await this.db.from('tips').insert({id:t.id,ad_id:t.adId,data:t});if(error){console.warn(error);return false}return true},
   async listTips(adIds){if(!this.db||!this.user||!adIds.length) return [];const {data,error}=await this.db.from('tips').select('id,ad_id,data').in('ad_id',adIds);if(error){console.warn(error);return []}return data.map(r=>r.data)},
+  async addFeedback(f){if(!this.db) return false;const {error}=await this.db.from('feedback').insert({id:f.id,data:f});if(error){console.warn(error);return false}return true},
+  async listFeedback(){if(!this.db||!this.user) return [];const {data,error}=await this.db.from('feedback').select('id,data,status,created_at').order('created_at',{ascending:false}).limit(200);if(error){console.warn(error);return []}return data.map(r=>({...r.data,status:r.status}))},
+  async updateFeedback(f){if(!this.db||!this.user) return;await this.db.from('feedback').update({data:f,status:f.status}).eq('id',f.id)},
   async listAds(){if(!this.db) return [];const {data,error}=await this.db.from('ads').select('id,data,approved,created_at').order('created_at',{ascending:false}).limit(300);if(error){console.warn(error);return []}return data.map(r=>({...r.data,approved:r.approved}))},
 };
 
@@ -932,6 +948,7 @@ function renderResults(){
   ${c.timeline.length>1||c.plan==='deepdive'?`<h3 style="margin-top:18px">Case timeline ${c.plan==='deepdive'?'<span class="chip">Deep Dive</span>':''}</h3><div class="tl">${c.timeline.slice(-10).reverse().map(t=>`<div><b>${esc(t.who)}</b> <span class="muted tiny">${timeAgo(t.t)}</span><br>${esc(t.msg)}</div>`).join('')}</div>`:''}
   <div class="row" style="margin-top:14px"><a href="#post"><button class="ghost" style="width:100%">Make a poster</button></a><button class="green" id="foundBtn" ${c.status==='found'?'disabled':''}>${person?'They are safe':'I found it!'}</button>${person||c.status!=='open'?'':'<button class="ghost" id="stopBtn">Stop searching</button>'}</div>
   ${person?'':`<div class="card" style="border:2px solid var(--acc)"><h3>Want our team on your case?</h3><p class="small" style="margin:6px 0">A <b>Deep Dive</b> (₹199 a year) adds our analyst's judgement and agents' field reports to this map. A <b>search agent</b> goes to the spots for <b>${inr(fee.fee)}</b>, paid only on recovery.</p><div class="row"><a href="#plans"><button class="ghost" style="width:100%">Deep Dive</button></a><a href="#agents"><button style="width:100%">Send an agent</button></a></div></div>`}
+  <div class="card" style="text-align:center"><p class="small" style="margin:0">Is something wrong, missing or confusing? We read every message.</p><button class="ghost sm" data-fb style="margin-top:8px">Tell us</button></div>
   ${!Cloud.user?`<p class="muted tiny" style="margin-top:12px">Your progress is saved on this phone. <a href="#" id="saveLink">Log in to keep it on any device.</a></p>`:''}`;
 }
 S('results').addEventListener('click',e=>{
@@ -1135,11 +1152,12 @@ S('ddBtn').addEventListener('click',()=>{const c=curCase();if(c){c.ddRequested=D
 async function renderTeam(){
   if(!Cloud.isAdmin()){S('teamBody').hidden=true;S('teamGate').innerHTML=`<div class="card"><p class="small">The team console opens for FindLost team members after login.</p>${Cloud.on()?'<button id="tgLogin">Log in</button>':'<p class="muted tiny">Login is not set up yet (see the setup guide). To try the console with cases on this device, turn on demo mode.</p><button class="ghost" id="tgDemo">Turn on demo mode</button>'}</div>`;
     S('teamGate').querySelector('#tgLogin')?.addEventListener('click',openAcct);S('teamGate').querySelector('#tgDemo')?.addEventListener('click',()=>{local.set('sl_teamdemo',true);afterAuth();renderTeam()});return}
-  S('teamGate').innerHTML='';S('teamBody').hidden=false;
+  S('teamGate').innerHTML='';S('teamBody').hidden=false;renderInbox();
   const remote=await Cloud.listCases();const all={...CASES};remote.forEach(c=>all[c.id]=c);TEAM_CASES=all;
   const list=Object.values(all).sort((a,b)=>(b.plan==='deepdive')-(a.plan==='deepdive')||b.updated-a.updated);
   S('teamCase').innerHTML=list.map(c=>`<option value="${c.id}">${c.plan==='deepdive'?'★ ':''}${esc(c.p.category)} · ${esc(cityOf(c.p.city).name)} · ${timeAgo(c.updated)}</option>`).join('')||'<option>No cases yet</option>';
   if(list.length) teamOpen(S('teamCase').value);
+  renderInbox();
   renderModeration();
 }
 let TEAM_CASES={};
@@ -1185,6 +1203,35 @@ async function teamReport(){
   const {c,res,ctx}=TLIVE,x=res.peaks[+S('frSpot').value],pod=+S('frPod').value,note=S('frNote').value.trim();
   const chk={lat:x.lat,lng:x.lng,r:.25,pod,label:x.label,t:Date.now(),by:'Agent'};TLIVE.ps=applyCheck(TLIVE.ps,chk);c.checks.push(chk);
   c.timeline.push({t:Date.now(),who:'FindLost agent',msg:`Searched ${x.label} — not found.${note?' '+note:''}`});TLIVE.res=await landCheck(rank(c.p,ctx,TLIVE.ps),ctx,true);teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Field report added');
+}
+/* ============ FEEDBACK ============ */
+let fbStar=0;
+S('fbStars').innerHTML=[1,2,3,4,5].map(n=>`<button type="button" class="ghost sm" data-star="${n}" style="flex:0 0 auto;min-width:44px" aria-label="${n} out of 5">${n}</button>`).join('');
+S('fbStars').addEventListener('click',e=>{const n=+e.target.dataset.star;if(!n) return;fbStar=n;S('fbStars').querySelectorAll('button').forEach(b=>{const on=+b.dataset.star<=n;b.style.background=on?'#f1b400':'';b.style.color=on?'#111':''})});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-fb]');if(!t) return;e.preventDefault();S('fbOut').textContent='';S('fbModal').classList.add('on');S('fbText').focus()});
+function fbContext(){const c=curCase();return {page:location.hash||'#find',city:S('city').value,caseId:c?.id||null,item:c?.p?.category||null,where:c?CH[c.p.chan].label:null,hours:c?.p?.hours??null,checks:c?.checks?.length||0,status:c?.status||null,log:LOG.slice(-12).join('\n'),screen:innerWidth+'x'+innerHeight,ua:navigator.userAgent.slice(0,120),build:'2026-12-20'}}
+S('fbSend').addEventListener('click',async()=>{
+  const text=S('fbText').value.trim();if(!text&&!fbStar){S('fbOut').textContent='Please write a few words or pick a number.';return}
+  const f={id:uid('fb'),type:S('fbType').value,text:text.slice(0,2000),stars:fbStar||null,contact:S('fbContact').value.trim().slice(0,120),t:Date.now(),user:Cloud.user?.email||null,ctx:S('fbCtx').checked?fbContext():null,status:'new'};
+  const ok=await Cloud.addFeedback(f);const mine=local.get('sl_fb',[]);mine.push(f);local.set('sl_fb',mine.slice(-30));
+  const c=curCase();if(c&&f.type==='wrong'){c.timeline.push({t:Date.now(),who:'You',msg:'Sent feedback: the search pointed to the wrong place'});saveCase(c)}
+  mlog(`feedback: ${f.type} sent${ok?' to the team inbox':' (saved on this phone)'}`);
+  S('fbOut').innerHTML=ok?'<p style="color:var(--ok)">Thank you. It\'s in our team inbox now.</p>':`<p>Thank you. Please also send it to us so it reaches the team:</p><a href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent('FindLost feedback ('+f.type+(f.stars?', '+f.stars+'/5':'')+'): '+f.text+(f.ctx?' | page '+f.ctx.page+', city '+f.ctx.city+', case '+(f.ctx.caseId||'-'):''))}" target="_blank" rel="noopener"><button class="ghost sm" style="width:100%">Send on WhatsApp</button></a>`;
+  S('fbText').value='';fbStar=0;S('fbStars').querySelectorAll('button').forEach(b=>{b.style.background='';b.style.color=''});
+});
+const FB_LABEL={idea:'Idea',bug:'Bug',wrong:'Wrong place',found:'Found story',praise:'Praise',other:'Other'};
+async function renderInbox(){
+  const box=S('fbInbox');if(!box||!Cloud.isAdmin()) return;
+  const all=(await Cloud.listFeedback());const local_=local.get('sl_fb',[]).filter(f=>!all.find(x=>x.id===f.id));const list=all.concat(local_);
+  const counts={new:0,doing:0,done:0};list.forEach(f=>counts[f.status||'new']=(counts[f.status||'new']||0)+1);
+  box.innerHTML=`<div class="card"><h3>Feedback inbox</h3><p class="muted tiny" style="margin:2px 0 0">${counts.new} new · ${counts.doing} being worked on · ${counts.done} done. Turn real fixes into GitHub tasks; Claude reads them and fixes the site.</p>
+  ${list.filter(f=>f.status!=='done').slice(0,15).map(f=>{const title=`[${FB_LABEL[f.type]||f.type}] ${f.text.slice(0,60)}`;const body=`${f.text}\n\nType: ${f.type}${f.stars?' · Rating '+f.stars+'/5':''}\nFrom: ${f.user||'guest'}\nWhen: ${new Date(f.t).toLocaleString('en-IN')}\n\nContext:\n${f.ctx?JSON.stringify({...f.ctx,ua:undefined},null,1):'not shared'}`;
+   return `<div class="cand"><span class="chip">${esc(FB_LABEL[f.type]||f.type)}</span>${f.stars?` <span class="chip">${f.stars}/5</span>`:''} <span class="muted tiny">${timeAgo(f.t)}${f.ctx?.city?' · '+esc(cityOf(f.ctx.city).name):''}</span>
+   <p class="small" style="margin:6px 0">${esc(f.text)}</p>${f.contact?`<div class="tiny">Reply to: ${esc(f.contact)}</div>`:''}
+   ${f.ctx?.log?`<details class="tiny"><summary>What they were doing</summary><pre>${esc(f.ctx.log)}</pre></details>`:''}
+   <div class="row" style="margin-top:6px"><select data-fbst="${f.id}"><option value="new" ${f.status==='new'?'selected':''}>New</option><option value="doing" ${f.status==='doing'?'selected':''}>Working on it</option><option value="done">Done</option></select>
+   <a href="https://github.com/anunthere/findlost/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body.slice(0,5000))}&labels=feedback" target="_blank" rel="noopener"><button class="ghost sm" style="width:100%">Make GitHub task</button></a></div></div>`}).join('')||'<p class="muted small">No open feedback.</p>'}</div>`;
+  box.querySelectorAll('[data-fbst]').forEach(s=>s.addEventListener('change',async()=>{const f=list.find(x=>x.id===s.dataset.fbst);f.status=s.value;await Cloud.updateFeedback(f);const m=local.get('sl_fb',[]);const i=m.findIndex(x=>x.id===f.id);if(i>=0){m[i]=f;local.set('sl_fb',m)}toast('Marked '+(s.value==='doing'?'working on it':s.value));renderInbox()}));
 }
 async function renderModeration(){
   const box=S('modBox');if(!box) return;
