@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="theme-color" content="#ffffff"/>
+<title>FindLost — find what you lost</title>
+<meta name="description" content="Free lost and found help for Indian cities. Predicts where to look, guides police and CEIR reports, makes lost and missing posters, and shows a public feed of lost and found items."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/@geoapify/geocoder-autocomplete@3.1.0/styles/minimal.css"/>
+<style>
+:root{--bg:#fff;--ink:#121212;--mut:#5b6470;--line:#e2e6ea;--soft:#f3f5f7;--acc:#0a5cff;--acc2:#e8efff;--warn:#c2410c;--ok:#0f7a3d;--bad:#b91c1c;--calm:#eaf6f1}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,Segoe UI,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.15}h2{font-size:22px}h3{font-size:17px}
+a{color:var(--acc)}
+label{display:block;font-weight:600;font-size:14px;margin-top:10px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:4px;background:#fff;color:var(--ink)}
+input[type=checkbox],input[type=radio],input[type=range]{width:auto}
+textarea{min-height:60px;resize:vertical}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;background:var(--acc);color:#fff;min-height:44px}
+button.ghost{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+button.sm{min-height:36px;padding:4px 10px;font-size:14px}
+button.red{background:var(--bad)}button.green{background:var(--ok)}
+button:disabled{opacity:.55}
+:focus-visible{outline:3px solid #9cc0ff;outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.muted{color:var(--mut)}.small{font-size:14px}.tiny{font-size:13px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;background:#fff}
+.chip{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
+.bar{height:8px;background:var(--soft);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--soft);font-size:14px}
+pre{overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1100}
+#brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;text-decoration:none;color:var(--ink)}
+#brand svg{width:28px;height:28px}
+#topnav{display:flex;gap:2px;margin-left:auto;flex-wrap:wrap}
+#topnav a,#botnav a{text-decoration:none;color:var(--ink);font-weight:600}
+#topnav a{padding:9px 11px;border-radius:10px;font-size:15px}
+#topnav a.on{background:var(--ink);color:#fff}
+#acctBtn{margin-left:6px;min-height:38px;padding:6px 12px;font-size:14px}
+#botnav{display:none}
+@media(max-width:980px){
+  #topnav{display:none}#acctBtn{margin-left:auto}
+  #botnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);z-index:1100;padding-bottom:env(safe-area-inset-bottom)}
+  #botnav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;font-size:12px}
+  #botnav a svg{width:22px;height:22px}
+  #botnav a.on{color:var(--acc)}
+  body{padding-bottom:68px}
+}
+</style>
+<header>
+  <a id="brand" href="#find">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="27" cy="27" r="17" fill="#0a5cff"/><circle cx="27" cy="27" r="8" fill="#fff"/><rect x="38" y="38" width="20" height="7" rx="3.5" transform="rotate(45 48 41)" fill="#121212"/></svg>
+    FindLost
+  </a>
+  <nav id="topnav">
+    <a href="#find" data-v="find">Find it</a><a href="#whatif" data-v="whatif">What-if</a><a href="#feed" data-v="feed">Lost &amp; found feed</a><a href="#post" data-v="post">Make a poster</a><a href="#found" data-v="found">I found something</a><a href="#agents" data-v="agents">Search agent</a><a href="#plans" data-v="plans">Plans</a><a href="#team" data-v="team" id="teamLink" hidden>Team</a>
+  </nav>
+  <button id="acctBtn" class="ghost">Save my progress</button>
+</header>
+<nav id="botnav">
+  <a href="#find" data-v="find"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Find</a>
+  <a href="#feed" data-v="feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/></svg>Feed</a>
+  <a href="#post" data-v="post"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Poster</a>
+  <a href="#found" data-v="found"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-4.5-7-10a7 7 0 0 1 14 0c0 5.5-7 10-7 10z"/><path d="m9 11 2 2 4-4"/></svg>I found</a>
+  <a href="#more" data-v="more"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>More</a>
+</nav>
+
+<style>
+#work{display:grid;grid-template-columns:450px minmax(0,1fr);height:calc(100vh - 55px)}
+#side{overflow:auto;padding:14px 16px 40px;border-right:1px solid var(--line)}
+#mapcol{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+#mapwrap{position:relative;min-height:0}
+#map{height:100%}
+#legend{position:absolute;left:8px;bottom:8px;z-index:800;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px 8px;font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
+#legend span{display:inline-flex;align-items:center;gap:5px}
+#logbox{border-top:1px solid var(--line);background:#0f1419;color:#d7e3ea}
+#logbox summary{cursor:pointer;padding:8px 12px;font-size:13px;font-weight:600;color:#fff;display:flex;gap:8px;align-items:center}
+#mathlog{margin:0;height:150px;overflow:auto;padding:4px 12px 10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;background:transparent;border:0;color:#cfe3d6}
+#runbar{height:3px;background:#24303a}#runbar i{display:block;height:100%;width:0;background:#4ade80;transition:width .2s}
+@media(max-width:980px){#work{display:flex;flex-direction:column;height:auto}#mapcol{order:-1;position:sticky;top:55px;z-index:500;display:block}#mapwrap{height:34vh}#legend{bottom:auto;top:8px;left:auto;right:8px;max-width:62%}#mathlog{height:96px}#side{border-right:0;padding-bottom:20px}}
+.step{display:flex;align-items:center;gap:8px;margin-top:18px}
+.step b{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:#fff;font-size:14px}
+.chan{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin-top:8px}
+.chan label{margin:0;border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px;min-height:70px;position:relative}
+.chan input{position:absolute;opacity:0;width:1px;height:1px}
+.chan label:has(input:checked){border:2px solid var(--acc);background:var(--acc2)}
+.chan svg{width:24px;height:24px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.quick button{min-height:36px;padding:4px 12px;font-size:14px}
+#status{display:none;margin-top:10px;padding:9px 12px;border-radius:10px;font-size:14px}
+#status.ok{display:block;background:#e8f5ec;color:var(--ok)}#status.err{display:block;background:#fdecec;color:var(--bad)}
+.sos{border:2px solid var(--bad);background:#fff5f5;border-radius:12px;padding:14px;margin-top:12px}
+.sos h3{color:var(--bad)}
+.sos a.call{display:inline-block;margin:8px 8px 0 0;text-decoration:none;background:var(--bad);color:#fff;font-weight:800;padding:10px 16px;border-radius:10px}
+.cand{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px}
+.cand .top{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+.num{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--acc);color:#fff;font-weight:800;font-size:14px}
+.pin{width:28px;height:28px;border-radius:50%;background:var(--acc);color:#fff;border:2px solid #fff;font:800 13px/24px Inter,sans-serif;text-align:center;box-shadow:0 1px 6px rgba(0,0,0,.35)}
+.basepin{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--ink);border:3px solid #fff;box-shadow:0 0 0 2px var(--ink)}
+.desk{width:22px;height:22px;border-radius:6px;background:var(--warn);color:#fff;font:800 12px/22px Inter,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+.cop{width:22px;height:22px;border-radius:6px;background:#1e3a8a;color:#fff;font:800 12px/22px Inter,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+.odds{display:flex;align-items:center;gap:14px}
+.ring{--p:30;width:84px;height:84px;border-radius:50%;background:conic-gradient(var(--acc) calc(var(--p)*1%),var(--soft) 0);display:grid;place-items:center;flex:none}
+.ring span{width:64px;height:64px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:800;font-size:20px}
+.todo{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line)}
+.todo:last-child{border-bottom:0}
+.todo input{width:22px;height:22px;margin:2px 0 0;flex:none}
+.todo.done .t b{text-decoration:line-through;color:var(--mut)}
+.urg{background:#fff4ea;border:1px solid #f5d2b5;color:#7a2c08;border-radius:10px;padding:9px 12px;font-size:14px;margin-top:10px}
+.hope{background:var(--calm);border:1px solid #c9e8da;border-radius:12px;padding:12px 14px;margin-top:12px;display:flex;gap:10px;align-items:flex-start}
+.hope p{margin:0;font-size:15px}
+.game{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+.lvl{width:58px;height:58px;border-radius:14px;background:var(--ink);color:#fff;display:grid;place-items:center;text-align:center;font-weight:800;font-size:12px;line-height:1.1}
+.lvl b{font-size:20px;display:block}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.badges .chip.on{background:#fff7d6;border-color:#f1d36b}
+.mission{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:4px 0}
+.mission.done span:first-child{text-decoration:line-through;color:var(--mut)}
+.cov{display:flex;align-items:center;gap:10px;margin-top:10px}
+.sc{border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:8px}
+.cmp{display:grid;grid-template-columns:90px minmax(0,1fr) 58px;gap:8px;align-items:center;font-size:14px;margin-top:6px}
+.tl{border-left:3px solid var(--line);margin:8px 0 0 6px;padding-left:12px}
+.tl div{margin-bottom:8px;font-size:14px}
+.tl b{font-size:13px}
+</style>
+<div id="work">
+  <aside id="side">
+
+<!-- ===== FIND ===== -->
+<section id="v-find">
+  <div id="resumeBox"></div>
+  <h2>Lost something? We'll help, step by step.</h2>
+  <p class="muted small" style="margin:6px 0 0">Free. Take a breath. Four quick steps, then we show where to look first and which reports to file today.</p>
+
+  <div class="row" style="margin-top:8px"><div><label for="city">City</label><select id="city"></select></div></div>
+
+  <div class="step"><b>1</b><h3>What or who is missing?</h3></div>
+  <div class="row">
+    <div><label for="category">Item</label>
+      <select id="category"><option>Phone</option><option>Wallet</option><option>Bag</option><option>Laptop</option><option>Documents</option><option>Keys</option><option>Jewellery</option><option>Pet</option><option value="Person">A person or child</option><option>Other</option></select></div>
+    <div id="valWrap"><label for="declared">Value (₹)</label><input id="declared" type="number" inputmode="numeric" min="0" step="500" value="25000"/></div>
+  </div>
+  <div id="sosBox"></div>
+  <label for="desc" id="descLabel">Describe it</label>
+  <textarea id="desc" placeholder="Black OnePlus, blue cover, cracked corner"></textarea>
+
+  <div class="step"><b>2</b><h3 id="s2title">Where were you?</h3></div>
+  <div class="chan" id="chanBox"></div>
+
+  <div class="step"><b>3</b><h3>Last place you had it</h3></div>
+  <div id="placeSearch" style="margin-top:6px"></div>
+  <div class="row" style="margin-top:6px">
+    <button id="gpsBtn" class="ghost sm" style="flex:0 0 auto">Use my location</button>
+    <span class="muted tiny" style="align-self:center">or tap the map</span>
+  </div>
+  <input id="latlng" aria-label="Latitude, longitude" placeholder="18.5089, 73.9344"/>
+
+  <div class="step"><b>4</b><h3>How long ago?</h3></div>
+  <div class="quick" id="quickHrs"></div>
+  <div class="row"><div><label for="hours">Hours since</label><input id="hours" type="number" inputmode="decimal" min="0" step="0.5" value="2"/></div></div>
+
+  <details class="card" style="padding:10px 12px">
+    <summary style="cursor:pointer;font-weight:600">More details (optional)</summary>
+    <div class="row">
+      <div><label for="persona">Who lost it</label><select id="persona"><option value="normal">Adult</option><option value="elderly">Elderly person</option><option value="sales">Field salesperson</option><option value="student">Student</option><option value="parent">Parent with child</option></select></div>
+      <div><label for="purpose">Purpose of trip</label><select id="purpose"><option value="commute">Office commute</option><option value="medical">Hospital</option><option value="shopping">Shopping</option><option value="worship">Temple</option><option value="travel">Long trip</option><option value="leisure">Cafe / movie</option></select></div>
+    </div>
+    <div class="row">
+      <div><label for="raining">Rain</label><select id="raining"><option value="auto">Check live weather</option><option value="no">No</option><option value="yes">Yes</option></select></div>
+      <div><label for="poiRadius">Places radius (km)</label><input id="poiRadius" type="number" min="0.2" step="0.2" value="1.5"/></div>
+    </div>
+    <label><input id="useRoad" type="checkbox" checked/> Follow the road network</label>
+  </details>
+
+  <div class="row" style="margin-top:14px">
+    <button id="runBtn" style="flex:2 1 200px">Show me where to look</button>
+    <button id="demoBtn" class="ghost">Try a demo</button>
+  </div>
+  <div id="status"></div>
+  <div id="results"></div>
+</section>
+
+<!-- ===== WHAT-IF ===== -->
+<section id="v-whatif" hidden>
+  <h2>What if…?</h2>
+  <p class="muted small" style="margin:6px 0 0">Change one thing and see how the search area moves. Scenario A is your case.</p>
+  <div id="scList"></div>
+  <div class="row" style="margin-top:10px"><button id="addSc" class="ghost">Add scenario</button><button id="runSc">Compare</button></div>
+  <div id="scOut"></div>
+</section>
+
+<!-- ===== TEAM (Deep Dive console) ===== -->
+<section id="v-team" hidden>
+  <h2>Deep Dive console</h2>
+  <p class="muted small" style="margin:6px 0 0">For the FindLost team. Open a case, add expert judgement and field reports. Every change updates the map and the case owner's timeline.</p>
+  <div id="teamGate"></div>
+  <div id="teamBody" hidden>
+    <label for="teamCase">Case</label><select id="teamCase"></select>
+    <div id="teamCaseBox"></div>
+  </div>
+</section>
+  </aside>
+  <div id="mapcol">
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div id="legend"><span><i class="basepin" style="width:12px;height:12px;border-width:2px"></i>Last seen</span><span><i class="pin" style="display:inline-block;width:16px;height:16px;line-height:12px;font-size:9px">1</i>Look here</span><span><i class="desk" style="display:inline-block;width:14px;height:14px;line-height:12px;font-size:8px">L</i>Lost-property desk</span><span><i class="cop" style="display:inline-block;width:14px;height:14px;line-height:12px;font-size:8px">P</i>Police</span></div>
+    </div>
+    <details id="logbox" open>
+      <summary><span>What the search engine is doing</span><span class="muted tiny" id="logStat" style="color:#9fb3bf"></span></summary>
+      <div id="runbar"><i></i></div>
+      <pre id="mathlog">Ready. Fill in your case and press "Show me where to look".</pre>
+    </details>
+  </div>
+</div>
+
+<style>
+.page{max-width:1180px;margin:0 auto;padding:24px 16px 60px}
+.page h1{font-size:clamp(28px,5vw,42px)}
+.lead{font-size:17px;max-width:68ch;color:var(--mut)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin-top:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px;margin-top:18px}
+.plan{border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.plan.hi{border:2px solid var(--acc)}
+.price{font-size:34px;font-weight:800;line-height:1}
+.plan ul{margin:4px 0 0;padding-left:18px}
+.big{font-size:36px;font-weight:800;line-height:1.05}
+.feebar{display:grid;grid-template-columns:96px minmax(0,1fr) 74px;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.msg{white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;margin-top:8px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:14px}
+.flow div{border-top:4px solid var(--acc);padding:10px 2px}
+.scroll{overflow-x:auto}
+.feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:14px;margin-top:14px}
+.ad{border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;background:#fff}
+.ad img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft);display:block}
+.ad .noimg{aspect-ratio:4/3;background:var(--soft);display:grid;place-items:center;color:var(--mut);font-weight:600}
+.ad .body{padding:12px;display:flex;flex-direction:column;gap:4px;flex:1}
+.tag{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:6px;color:#fff;align-self:flex-start}
+.tag.lost{background:var(--warn)}.tag.found{background:var(--ok)}.tag.missing{background:var(--bad)}.tag.reward{background:#a16207}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.tabs button{min-height:38px;padding:6px 14px}
+.tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tpl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.tpl label{margin:0;border:1px solid var(--line);border-radius:12px;padding:10px;cursor:pointer;font-size:14px}
+.tpl label:has(input:checked){border:2px solid var(--acc);background:var(--acc2)}
+.tpl input{position:absolute;opacity:0;width:1px;height:1px}
+.tpl .sw{display:block;height:10px;border-radius:4px;margin-bottom:6px}
+#posterCanvas{width:100%;max-width:420px;border:1px solid var(--line);border-radius:10px;display:block;margin-top:10px}
+.sharegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:8px}
+.sharegrid a{text-decoration:none}
+.sharegrid a button{width:100%}
+.warnbox{background:#fff8e6;border:1px solid #f1d36b;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:12px}
+.morelist a{display:block;padding:14px 4px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mut);font-size:13px}.stack td:empty{display:none}}
+</style>
+
+<!-- ===== FEED ===== -->
+<main id="v-feed" class="page" hidden>
+  <h1>Lost &amp; found feed</h1>
+  <p class="lead">Lost items, found items and missing people in your city. Honest people hand things in every day. If you see something, tap it and help.</p>
+  <div class="row" style="margin-top:10px">
+    <div style="flex:0 1 220px"><label for="feedCity">City</label><select id="feedCity"></select></div>
+    <div style="flex:1 1 220px"><label for="feedQ">Search</label><input id="feedQ" placeholder="black wallet, Dadar…"/></div>
+  </div>
+  <div class="tabs" id="feedTabs"><button class="ghost on" data-k="all">All</button><button class="ghost" data-k="lost">Lost</button><button class="ghost" data-k="found">Found</button><button class="ghost" data-k="missing">Missing people</button></div>
+  <div class="row" style="margin-top:10px"><a href="#post"><button style="width:100%">Post a lost or missing ad</button></a><a href="#found"><button class="green" style="width:100%">I found something</button></a></div>
+  <div class="warnbox"><b>Stay safe:</b> never pay anyone before you see your item in person. Meet in a public place or at a police station. FindLost never asks for money except through its official payment link.</div>
+  <div class="feed" id="feedList"></div>
+</main>
+
+<!-- ===== SINGLE AD ===== -->
+<main id="v-ad" class="page" hidden><div id="adOne"></div></main>
+
+<!-- ===== POSTER / AD MAKER ===== -->
+<main id="v-post" class="page" hidden>
+  <h1>Make a poster in one minute</h1>
+  <p class="lead">Pick a template, add a photo, and we make a clear poster. Post it on our feed, download it, or share it straight to WhatsApp and local groups.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>1. Choose a template</h3>
+      <div class="tpl" id="tplBox">
+        <label><input type="radio" name="tpl" value="lost" checked><span class="sw" style="background:#c2410c"></span><b>Lost item</b><br><span class="muted tiny">Bag, phone, wallet, pet</span></label>
+        <label><input type="radio" name="tpl" value="missing"><span class="sw" style="background:#b91c1c"></span><b>Missing person</b><br><span class="muted tiny">Child, elder, family member</span></label>
+        <label><input type="radio" name="tpl" value="reward"><span class="sw" style="background:#a16207"></span><b>Reward notice</b><br><span class="muted tiny">Lost item with a reward</span></label>
+      </div>
+      <h3 style="margin-top:16px">2. Details</h3>
+      <label for="adTitle" id="adTitleL">What is lost</label><input id="adTitle" placeholder="Brown leather laptop bag"/>
+      <label for="adDesc">Description</label><textarea id="adDesc" placeholder="Colour, brand, marks, what was inside (don't list ID numbers)"></textarea>
+      <div class="row">
+        <div><label for="adPlace">Last seen at</label><input id="adPlace" placeholder="Dadar station, platform 4"/></div>
+        <div><label for="adWhen">When</label><input id="adWhen" placeholder="Today, around 7 pm"/></div>
+      </div>
+      <div class="row">
+        <div><label for="adCity">City</label><select id="adCity"></select></div>
+        <div><label for="adReward">Reward (₹, optional)</label><input id="adReward" type="number" inputmode="numeric" min="0" step="100"/></div>
+      </div>
+      <label for="adContact">Contact on poster</label>
+      <select id="adContactMode"><option value="relay">Hide my number. Messages come via FindLost</option><option value="own">Show my number</option></select>
+      <input id="adContact" inputmode="tel" placeholder="Your WhatsApp number" hidden/>
+      <label for="adPhoto">Photo (optional, helps a lot)</label><input id="adPhoto" type="file" accept="image/*"/>
+      <label><input id="adConsent" type="checkbox"/> <span id="adConsentTxt">I have the right to share this photo and details.</span></label>
+      <div class="row" style="margin-top:12px"><button id="adFromCase" class="ghost">Fill from my case</button><button id="adMake">Make poster</button></div>
+    </div>
+    <div class="card">
+      <h3>3. Your poster</h3>
+      <canvas id="posterCanvas" width="1080" height="1350" aria-label="Poster preview"></canvas>
+      <div class="row" style="margin-top:10px"><button id="adPublish">Post on FindLost feed</button><button id="adShareImg" class="ghost">Share image</button><button id="adDownload" class="ghost">Download</button></div>
+      <div id="adOut"></div>
+    </div>
+  </div>
+</main>
+
+<!-- ===== I FOUND SOMETHING ===== -->
+<main id="v-found" class="page" hidden>
+  <h1>You found something? Thank you.</h1>
+  <p class="lead">Someone is probably worried right now. Tell us what you found. We'll put it on the feed and check it against lost ads.</p>
+  <div class="grid2">
+    <div class="card">
+      <div class="row">
+        <div><label for="fdCat">What did you find</label><select id="fdCat"><option>Phone</option><option>Wallet</option><option>Bag</option><option>Laptop</option><option>Documents</option><option>Keys</option><option>Jewellery</option><option>Pet</option><option>Other</option></select></div>
+        <div><label for="fdCity">City</label><select id="fdCity"></select></div>
+      </div>
+      <label for="fdDesc">Describe it (leave out one detail so the owner can prove it's theirs)</label><textarea id="fdDesc" placeholder="Black wallet, brand Woodland, a few cards inside"></textarea>
+      <div class="row">
+        <div><label for="fdPlace">Where you found it</label><input id="fdPlace" placeholder="Bus stop near FC Road"/></div>
+        <div><label for="fdWhen">When</label><input id="fdWhen" placeholder="Today 9 am"/></div>
+      </div>
+      <label for="fdNow">Where is it now</label>
+      <select id="fdNow"><option>I am keeping it safely</option><option>Handed to police</option><option>Handed to station / metro desk</option><option>Handed to shop / mall security</option></select>
+      <label for="fdPhoto">Photo (hide any ID numbers or card numbers)</label><input id="fdPhoto" type="file" accept="image/*"/>
+      <label for="fdContact">Your WhatsApp (kept private, only FindLost sees it)</label><input id="fdContact" inputmode="tel" placeholder="+91…"/>
+      <button id="fdBtn" class="green" style="margin-top:12px;width:100%">Post found item</button>
+      <div id="fdOut"></div>
+    </div>
+    <div class="card">
+      <h3>What happens next</h3>
+      <ol class="small">
+        <li>Your post appears on the feed for the city.</li>
+        <li>We check it against lost ads. If there is a match, we contact both sides.</li>
+        <li>The owner must describe the hidden detail before we share your contact.</li>
+        <li>Hand over in a public place or at a police station.</li>
+      </ol>
+      <div class="warnbox">If it is a phone, the owner may have blocked it on Sanchar Saathi (CEIR). Handing it to the police is the safest way to return it.</div>
+    </div>
+  </div>
+</main>
+
+<!-- ===== AGENTS ===== -->
+<main id="v-agents" class="page" hidden>
+  <h1>Send a search agent</h1>
+  <p class="lead">A verified FindLost agent in your city visits the likely spots, police and lost-property desks for you. You pay the finder's fee only if your item comes back.</p>
+  <div class="grid2">
+    <div class="card">
+      <h3>Request an agent</h3>
+      <div class="row">
+        <div><label for="rqName">Your name</label><input id="rqName" autocomplete="name"/></div>
+        <div><label for="rqPhone">Phone / WhatsApp</label><input id="rqPhone" inputmode="tel" autocomplete="tel" placeholder="+91…"/></div>
+      </div>
+      <label for="rqCustom">Your own finder's fee (₹, optional)</label>
+      <input id="rqCustom" type="number" inputmode="numeric" min="0" step="100" placeholder="Leave blank for the standard fee"/>
+      <div class="card" style="background:var(--soft)"><div class="muted small">Finder's fee, paid only on recovery</div><div class="big" id="rqFee">₹500</div><div class="tiny muted" id="rqWhy"></div></div>
+      <label><input id="rqAgree" type="checkbox"/> I agree to pay this fee if my item is recovered</label>
+      <button id="rqBtn" style="margin-top:10px;width:100%">Prepare my request</button>
+      <div id="rqOut"></div>
+    </div>
+    <div>
+      <div class="card"><h3>Agents in <span id="agCityName">your city</span></h3><p class="muted tiny">Sample agents for the beta. Real agents appear after ID and police verification.</p><div id="agList"></div></div>
+      <div class="card">
+        <h3>Become a FindLost agent</h3>
+        <div class="row"><div><label for="agName">Full name</label><input id="agName"/></div><div><label for="agPhone">Phone / WhatsApp</label><input id="agPhone" inputmode="tel" placeholder="+91…"/></div></div>
+        <div class="row"><div><label for="agCity">City</label><select id="agCity"></select></div><div><label for="agAreas">Areas you cover</label><input id="agAreas" placeholder="Dadar, CSMT, Lower Parel"/></div></div>
+        <label for="agBio">Experience and languages</label><textarea id="agBio"></textarea>
+        <label><input id="agOk" type="checkbox"/> I will complete ID and police verification</label>
+        <button id="agBtn" style="margin-top:10px;width:100%">Prepare my application</button>
+        <div id="agOut"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ===== PLANS ===== -->
+<main id="v-plans" class="page" hidden>
+  <h1>Search free. Pay only for help.</h1>
+  <p class="lead">The prediction map, what-if tool, checklist, posters and feed are free. Pay ₹199 a year if you want our team to work your case with you. Pay a finder's fee only when an agent returns your item.</p>
+  <div class="grid3">
+    <div class="plan"><h3>Self-search</h3><div class="price">Free</div>
+      <ul><li>Ranked spots, updated as you search</li><li>What-if scenarios and the live maths log</li><li>Same-day report checklist</li><li>Posters and the public feed</li></ul></div>
+    <div class="plan hi"><h3>Deep Dive</h3><div class="price">₹199<span class="small muted"> / year</span></div>
+      <ul><li>A FindLost analyst joins your case</li><li>Expert judgement added to the maths (Mattson consensus)</li><li>Field reports from agents update your map live</li><li>We follow up with cab, rail, metro, airport and police desks</li><li>Your poster pushed to local groups and portals</li><li>A case timeline you can see any time</li></ul>
+      <button id="ddBtn" style="margin-top:auto">Start a Deep Dive</button><div id="ddOut"></div></div>
+    <div class="plan"><h3>Search agent</h3><div class="price">₹500<span class="small muted"> or 1%</span></div>
+      <ul><li>Higher of ₹500 or 1% of declared value</li><li>Or a higher fee you choose</li><li>Paid only on recovery</li></ul>
+      <a href="#agents" style="margin-top:auto"><button class="ghost" style="width:100%">Request an agent</button></a></div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Finder's fee calculator</h3>
+      <div class="row"><div><label for="fcVal">Declared value (₹)</label><input id="fcVal" type="number" inputmode="numeric" min="0" step="1000" value="80000"/></div><div><label for="fcCustom">Custom fee (₹)</label><input id="fcCustom" type="number" inputmode="numeric" min="0" step="100" placeholder="optional"/></div></div>
+      <label for="fcShare">Agent's share of the fee (%)</label><input id="fcShare" type="number" min="0" max="100" value="70"/>
+      <div class="muted tiny">Agent share is a planning setting.</div>
+      <div class="row" style="margin-top:12px"><div><div class="muted small">Customer pays</div><div class="big" id="fcFee"></div></div><div><div class="muted small">Agent gets</div><div class="big" id="fcAgent" style="color:var(--acc)"></div></div><div><div class="muted small">FindLost keeps</div><div class="big" id="fcUs"></div></div></div>
+      <div class="tiny muted" id="fcWhy" style="margin-top:6px"></div>
+    </div>
+    <div class="card"><h3>The ₹500 floor covers items up to ₹50,000</h3><div id="feeLadder"></div></div>
+  </div>
+</main>
+
+<!-- ===== MORE (mobile) ===== -->
+<main id="v-more" class="page" hidden>
+  <h1>More</h1>
+  <div class="morelist"><a href="#whatif">What-if scenarios</a><a href="#agents">Send a search agent</a><a href="#plans">Plans and Deep Dive</a><a href="#about">How it works</a><a href="#team" id="teamLink2" hidden>Team console</a><a href="#" id="calmLink">Take a calm minute</a></div>
+</main>
+
+<!-- ===== ABOUT ===== -->
+<main id="v-about" class="page" hidden>
+  <h1>How FindLost finds the likely spots</h1>
+  <p class="lead">FindLost uses the search maths coast guards use to find missing boats. It runs your case 2,000 times on your city's roads and places. Every spot you check and don't find it in makes the next guess better. You can watch the maths in the log under the map.</p>
+  <div class="flow">
+    <div><b>1. Your story</b><br/><span class="small muted">Item, where, last place, how long ago, the weather</span></div>
+    <div><b>2. Movement</b><br/><span class="small muted">2,000 simulated paths along roads, towards stations and hubs</span></div>
+    <div><b>3. Custody</b><br/><span class="small muted">Over time, found items move to desks and police</span></div>
+    <div><b>4. Expert view</b><br/><span class="small muted">In a Deep Dive, our team weights each spot</span></div>
+    <div><b>5. You search</b><br/><span class="small muted">"Not here" lowers that spot and lifts the others (Bayes' rule)</span></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>Live data used</h3><div class="scroll"><table class="stack" id="feeds"><thead><tr><th>Service</th><th>What it gives</th><th>Status</th></tr></thead><tbody></tbody></table></div></div>
+    <div class="card"><h3>The maths in one line each</h3>
+      <ul class="small">
+        <li>Chance of success at a spot = chance it is there × chance you'd spot it.</li>
+        <li>After "not here": that spot × (1 − detection), then all spots are rescaled to add up to 100%.</li>
+        <li>Next spot = highest chance of success per minute of travel.</li>
+        <li>Expert view: team weight and agent weight are averaged, then multiplied in.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="card"><h3>Why odds differ by item and place</h3><p class="small">Items come back when someone looks after them. Phones blocked on Sanchar Saathi (CEIR) come back about 1 time in 3. Well-run airport desks return about a quarter to a third of what they receive. Keys and umbrellas almost never come back. Our odds start from published figures from London, Tokyo and CEIR, and our own closed cases will replace them over time.</p></div>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding:14px 16px;font-size:13px;color:var(--mut)}
+.modal{position:fixed;inset:0;background:rgba(10,15,20,.45);z-index:2000;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.on{display:flex}
+.modal .box{background:#fff;border-radius:16px;max-width:460px;width:100%;padding:18px;max-height:90vh;overflow:auto}
+.modal .x{float:right;min-height:36px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:2100;background:#111;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;max-width:92vw;opacity:0;pointer-events:none;transition:opacity .3s}
+#toast.on{opacity:1}
+.breath{width:150px;height:150px;border-radius:50%;margin:16px auto;background:radial-gradient(circle,#bfe6d4,#6cc4a1);animation:br 8s ease-in-out infinite;display:grid;place-items:center;color:#0d3b2a;font-weight:800}
+@keyframes br{0%,100%{transform:scale(.7)}50%{transform:scale(1)}}
+.confetti{position:fixed;top:-10px;width:10px;height:14px;z-index:2200;animation:fall 2.6s linear forwards}
+@keyframes fall{to{transform:translateY(105vh) rotate(540deg)}}
+</style>
+<footer>
+  <b>Disclaimer:</b> FindLost is a beta hobby project built with AI from Anuran Gayali's prompts. It cannot promise you will find your item. It guides your search in a scientific way. Odds are rough estimates. In an emergency, call 112. Contact: <span id="mailTxt"></span> · WhatsApp +91 91564 91988 · <a href="#about">How it works</a>
+</footer>
+
+<div class="modal" id="acctModal" role="dialog" aria-modal="true" aria-labelledby="acctTitle"><div class="box">
+  <button class="ghost sm x" data-close>Close</button>
+  <h3 id="acctTitle">Save your progress</h3>
+  <div id="acctBody"></div>
+</div></div>
+<div class="modal" id="calmModal" role="dialog" aria-modal="true" aria-labelledby="calmTitle"><div class="box" style="text-align:center">
+  <button class="ghost sm x" data-close>Close</button>
+  <h3 id="calmTitle" style="text-align:left">Take a calm minute</h3>
+  <div class="breath" id="breathTxt">Breathe in</div>
+  <p class="small">Breathe in as the circle grows. Breathe out as it shrinks. Do this five times. Your search will still be here.</p>
+  <p class="small muted" id="calmMsg"></p>
+  <a id="musicLink" href="https://www.youtube.com/results?search_query=calm+relaxing+instrumental+music" target="_blank" rel="noopener"><button class="ghost" style="width:100%">Play calm music on YouTube</button></a>
+</div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script src="https://unpkg.com/@geoapify/geocoder-autocomplete@3.1.0/dist/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script>
+{
+/* =========================================================
+   SETTINGS — fill these in (see the setup guide)
+   ========================================================= */
+const CONFIG={
+  SUPABASE_URL:'',            // e.g. https://abcd1234.supabase.co
+  SUPABASE_ANON_KEY:'',       // the "anon public" key from Supabase → Project Settings → API
+  ADMIN_EMAILS:['agayali@gmail.com'],   // who sees the Team console (real protection is in the database rules)
+  GEOAPIFY_KEY:'c7ccd82c5eed45d4be0c1cc7d297341a',
+  WHATSAPP:'919156491988',
+  SITE_URL:location.origin+location.pathname,
+};
+
+/* ============ HELPERS ============ */
+const S=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+const clamp01=x=>Math.max(0,Math.min(1,x));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const local={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const EMAIL=['anurangayali1','@','gmail','.','com'].join('');S('mailTxt').textContent=EMAIL;
+const status=(m,t='ok')=>{const el=S('status');el.textContent=m;el.className=t};
+const clearStatus=()=>{S('status').className='';S('status').textContent=''};
+function toast(m){const t=S('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),3200)}
+function randn(){const u=Math.random()||1e-9,v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function hav(a,b,c,d){const R=6371,x=(c-a)*Math.PI/180,y=(d-b)*Math.PI/180,l1=a*Math.PI/180,l2=c*Math.PI/180;const h=Math.sin(x/2)**2+Math.cos(l1)*Math.cos(l2)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+async function fetchT(url,ms=15000){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{signal:c.signal});if(!r.ok) throw new Error('HTTP '+r.status);return r}finally{clearTimeout(t)}}
+const timeAgo=t=>{const m=Math.round((Date.now()-t)/60000);return m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+
+/* ============ MATH LOG ============ */
+const LOG=[];
+function mlog(m,cls){const ts=new Date().toLocaleTimeString('en-IN',{hour12:false});LOG.push(`${ts}  ${m}`);if(LOG.length>250) LOG.shift();const el=S('mathlog');el.textContent=LOG.join('\n');el.scrollTop=el.scrollHeight}
+const prog=p=>{S('runbar').firstElementChild.style.width=Math.round(p*100)+'%'};
+
+/* ============ CLOUD (optional Supabase) ============ */
+const Cloud={db:null,user:null,
+  on(){return !!this.db},
+  init(){if(CONFIG.SUPABASE_URL&&CONFIG.SUPABASE_ANON_KEY&&window.supabase){try{this.db=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY);this.db.auth.onAuthStateChange((_e,s)=>{this.user=s?.user||null;afterAuth()})}catch(e){this.db=null}}},
+  isAdmin(){return !!(this.user&&CONFIG.ADMIN_EMAILS.map(x=>x.toLowerCase()).includes((this.user.email||'').toLowerCase()))||local.get('sl_teamdemo',false)},
+  async sendCode(email){return this.db.auth.signInWithOtp({email,options:{emailRedirectTo:CONFIG.SITE_URL}})},
+  async verify(email,token){return this.db.auth.verifyOtp({email,token,type:'email'})},
+  async signOut(){await this.db.auth.signOut();this.user=null;afterAuth()},
+  async saveCase(c){if(!this.db||!this.user) return;const {error}=await this.db.from('cases').upsert({id:c.id,data:c,updated_at:new Date().toISOString(),...(c.ownerId?{}:{owner:this.user.id})});if(error) console.warn(error)},
+  async listCases(){if(!this.db||!this.user) return [];const {data,error}=await this.db.from('cases').select('id,data,owner').order('updated_at',{ascending:false}).limit(200);if(error){console.warn(error);return []}return data.map(r=>({...r.data,ownerId:r.owner}))},
+  async addAd(a){if(!this.db||!this.user) return false;const {error}=await this.db.from('ads').insert({id:a.id,data:a});if(error){console.warn(error);return false}return true},
+  async updateAd(a,extra={}){if(!this.db||!this.user) return;await this.db.from('ads').update({data:a,...extra}).eq('id',a.id)},
+  async stats(){if(!this.db) return [];const {data,error}=await this.db.from('outcome_stats').select('*');if(error){console.warn(error);return []}return data||[]},
+  async listAds(){if(!this.db) return [];const {data,error}=await this.db.from('ads').select('id,data,approved,created_at').order('created_at',{ascending:false}).limit(300);if(error){console.warn(error);return []}return data.map(r=>({...r.data,approved:r.approved}))},
+};
+
+/* ============ FEE RULE ============ */
+function finderFee(value,custom){const std=Math.max(500,0.01*(+value||0)),c=+custom||0;return c>std?{fee:c,why:`Your custom fee (standard would be ${inr(std)}).`}:{fee:std,why:std===500?'Minimum fee of ₹500.':`1% of declared value ${inr(value)}.`}}
+
+/* ============ CITIES ============ */
+const CITY={
+  mumbai:{name:'Mumbai',c:[19.076,72.8777],km:40,sub:'mumbai',police:'MumbaiPolice',hubs:[['CSMT',18.9398,72.8355],['Dadar',19.0178,72.8478],['Andheri',19.1197,72.8464],['Mumbai Airport T2',19.0896,72.8656],['Thane',19.186,72.9759]]},
+  delhi:{name:'Delhi NCR',c:[28.6139,77.209],km:45,sub:'delhi',police:'DelhiPolice',hubs:[['New Delhi Rly Stn',28.6431,77.2197],['Rajiv Chowk Metro',28.6328,77.2197],['Kashmere Gate ISBT',28.6675,77.2286],['Delhi Airport T3',28.5562,77.1],['Anand Vihar',28.6469,77.3159]]},
+  bangalore:{name:'Bengaluru',c:[12.9716,77.5946],km:35,sub:'bangalore',police:'BlrCityPolice',hubs:[['KSR Bengaluru',12.9772,77.5707],['Majestic Bus Stand',12.9774,77.5724],['MG Road',12.9756,77.6066],['Bengaluru Airport',13.1986,77.7066]]},
+  kolkata:{name:'Kolkata',c:[22.5726,88.3639],km:30,sub:'kolkata',police:'KolkataPolice',hubs:[['Howrah',22.585,88.3426],['Sealdah',22.5675,88.37],['Esplanade',22.5646,88.3517],['Kolkata Airport',22.6547,88.4467]]},
+  chennai:{name:'Chennai',c:[13.0827,80.2707],km:35,sub:'chennai',police:'',hubs:[['Chennai Central',13.0823,80.275],['CMBT Koyambedu',13.0694,80.2059],['T Nagar',13.0418,80.2341],['Chennai Airport',12.99,80.1693]]},
+  hyderabad:{name:'Hyderabad',c:[17.385,78.4867],km:30,sub:'hyderabad',police:'hydcitypolice',hubs:[['Secunderabad',17.4399,78.4983],['MGBS',17.3784,78.4867],['Ameerpet',17.4375,78.4483],['Hyderabad Airport',17.24,78.429]]},
+  pune:{name:'Pune',c:[18.5204,73.8567],km:25,sub:'pune',police:'PuneCityPolice',hubs:[['Pune Jn',18.5286,73.8748],['Swargate',18.5018,73.8636],['Shivajinagar',18.5314,73.8446],['Pune Airport',18.5821,73.9197]]},
+  ahmedabad:{name:'Ahmedabad',c:[23.0225,72.5714],km:25,sub:'ahmedabad',police:'',hubs:[['Kalupur',23.0266,72.6036],['Geeta Mandir',23.0153,72.5917],['Ahmedabad Airport',23.0759,72.6266]]},
+  jaipur:{name:'Jaipur',c:[26.9124,75.7873],km:20,sub:'jaipur',police:'',hubs:[['Jaipur Jn',26.9196,75.7878],['Sindhi Camp',26.923,75.8],['Jaipur Airport',26.8242,75.8122]]},
+  lucknow:{name:'Lucknow',c:[26.8467,80.9462],km:20,sub:'lucknow',police:'',hubs:[['Charbagh',26.8317,80.9223],['Alambagh',26.813,80.903],['Lucknow Airport',26.7606,80.8893]]},
+};
+const cityOf=k=>CITY[k]||CITY.mumbai;
+const cityOpts=Object.entries(CITY).map(([k,c])=>`<option value="${k}">${c.name}</option>`).join('');
+['city','agCity','adCity','fdCity'].forEach(id=>S(id).innerHTML=cityOpts);
+S('feedCity').innerHTML='<option value="">All cities</option>'+cityOpts;
+const startCity=local.get('sl_city','mumbai');['city','agCity','adCity','fdCity','feedCity'].forEach(id=>S(id).value=startCity);
+
+/* ============ CHANNELS ============ */
+const ICON={cab:'<path d="M5 16h14l-1.5-5h-11zM7 11l1.5-4h7L17 11"/><circle cx="8" cy="17" r="1.5"/><circle cx="16" cy="17" r="1.5"/>',train:'<rect x="6" y="3" width="12" height="13" rx="3"/><path d="M6 10h12M9 20l-2 2M15 20l2 2M9 16v2M15 16v2"/>',metro:'<path d="M4 20 8 5l4 9 4-9 4 15"/>',airport:'<path d="M2 15l20-6-2-2-7 2-5-6-2 1 3 6-5 2-2-1-1 1z"/>',bus:'<rect x="4" y="3" width="16" height="15" rx="2"/><path d="M4 11h16M8 21v-3M16 21v-3"/>',street:'<path d="M4 21V9l8-6 8 6v12M9 21v-6h6v6"/>',unsure:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 1-1 1.7M12 17v.5"/>'};
+const CH={
+ cab:{label:'Cab or auto',mode:'car',sinks:/^(police)$/,sinkMax:.12,tau:6,mult:1.3,fam:{taxi:1.6,security:1.25}},
+ train:{label:'Train or station',mode:'train',sinks:/^(station|halt)$/,sinkMax:.55,tau:3,mult:1.0,fam:{transit:1.6,security:1.2}},
+ metro:{label:'Metro',mode:'train',sinks:/^(station)$/,sinkMax:.5,tau:2,mult:1.2,fam:{transit:1.6,security:1.2}},
+ airport:{label:'Airport or flight',mode:'car',sinks:/^(terminal|lost_property|information)$/,sinkMax:.6,tau:2,mult:1.4,fam:{transit:1.5,security:1.2}},
+ bus:{label:'Bus',mode:'car',sinks:/^(bus_station)$/,sinkMax:.4,tau:4,mult:.6,fam:{transit:1.5,security:1.2}},
+ street:{label:'Mall, market or street',mode:'walk',sinks:/^(police|lost_property|information)$/,sinkMax:.2,tau:8,mult:.5,fam:{shopping:1.4,security:1.2}},
+ unsure:{label:'Not sure',mode:'walk',sinks:/^(police|station|lost_property)$/,sinkMax:.2,tau:8,mult:.7,fam:{}},
+};
+S('chanBox').innerHTML=Object.entries(CH).map(([k,c])=>`<label><input type="radio" name="chan" value="${k}" ${k===local.get('sl_chan','cab')?'checked':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${ICON[k]}</svg>${c.label}</label>`).join('');
+const chan=()=>document.querySelector('input[name=chan]:checked')?.value||'unsure';
+S('quickHrs').innerHTML=[0.5,1,3,6,12,24,48].map(h=>`<button class="ghost" data-h="${h}">${h<1?'30 min':h+(h===1?' hour':' hours')}</button>`).join('');
+S('quickHrs').addEventListener('click',e=>{if(e.target.dataset.h) S('hours').value=e.target.dataset.h});
+
+/* ============ PERSON MODE ============ */
+const isPerson=()=>S('category').value==='Person';
+function renderSOS(){
+  const on=isPerson();
+  S('valWrap').hidden=on;S('descLabel').textContent=on?'Name, age, clothes, height, any medical need':'Describe it';
+  S('desc').placeholder=on?'Riya, 8 years, red frock, white shoes, speaks Marathi and Hindi':'Black OnePlus, blue cover, cracked corner';
+  S('s2title').textContent=on?'Where were they last seen?':'Where were you?';
+  S('sosBox').innerHTML=on?`<div class="sos"><h3>Act now. Don't wait.</h3>
+   <p class="small" style="margin:6px 0 0">There is no waiting period to report a missing person in India. Go to the nearest police station now, or call 112. For a child, also call 1098 (Childline).</p>
+   <a class="call" href="tel:112">Call 112</a><a class="call" href="tel:1098" style="background:#1e3a8a">Call 1098</a>
+   <p class="tiny muted" style="margin:8px 0 0">If calling doesn't work from this page, dial 112 yourself. Press "Show me where to look" to see the nearest police stations, hospitals and stations.</p></div>`:'';
+}
+S('category').addEventListener('change',renderSOS);
+
+/* ============ ODDS & CHECKLIST ============ */
+const BASE={Phone:.30,Wallet:.18,Bag:.20,Laptop:.20,Documents:.15,Keys:.02,Jewellery:.10,Pet:.25,Other:.08};
+// Learning loop: start from published rates, then blend in FindLost's own closed cases (beta-binomial, K = 10 pseudo-cases)
+let LEARN={};
+function rebuildLearn(cloudRows){
+  LEARN={};
+  if(cloudRows&&cloudRows.length){for(const r of cloudRows){LEARN[r.category+'|'+r.chan]={f:+r.found||0,n:+r.total||0}}}
+  else for(const c of Object.values(CASES)){if(!['found','closed'].includes(c.status)) continue;const k=c.p.category+'|'+c.p.chan;LEARN[k]=LEARN[k]||{f:0,n:0};LEARN[k].n++;if(c.status==='found') LEARN[k].f++}
+}
+function odds(p){const prior=Math.min(.85,(BASE[p.category]??.08)*CH[p.chan].mult),s=LEARN[p.category+'|'+p.chan],K=10;
+  const rate=s&&s.n?(prior*K+s.f)/(K+s.n):prior;return Math.min(.9,rate*Math.exp(-p.hours/36))}
+function oddsNote(p){const s=LEARN[p.category+'|'+p.chan];return s&&s.n?`Blends published data with ${s.n} closed FindLost case${s.n>1?'s':''} like yours (${s.f} found).`:'Rough estimate from London, Tokyo and CEIR data, adjusted for time passed.'}
+const LINK={ss:'https://sancharsaathi.gov.in',rm:'https://railmadad.indianrailways.gov.in',dp:'https://lostfound.delhipolice.gov.in',uid:'https://myaadhaar.uidai.gov.in',tc:'https://trackthemissingchild.gov.in'};
+function checklist(p){
+  const T=[],a=(id,t,d,link)=>T.push({id,t,d,link});
+  if(p.category==='Person'){
+    a('p112','Call 112 or go to the nearest police station now','Ask them to register a missing person report (FIR). Carry a recent photo and an ID. There is no waiting period.');
+    a('p1098','For a child, also call 1098 (Childline)','They work with police and railway staff.');
+    a('prpf','If it was near a railway station, tell the RPF or call 139','Railway police regularly find lost children at stations.');
+    a('photo','Share a recent photo with the police and family groups','Use the Missing person poster template. Show your number or route calls through FindLost.');
+    a('hosp','Call nearby hospitals','The list below shows hospitals near the last-seen place.');
+    a('places','Ask shops, guards and auto drivers near the last-seen place','People notice a lost child or a confused elder. Show the photo.');
+    a('track','For a child: follow the case on the Track the Missing Child portal','Police use this national portal.',LINK.tc);
+    return T;
+  }
+  if(p.category==='Phone'){a('call','Call your phone from another phone','Someone may answer. Ask a friend to keep calling every 15 minutes.');a('ceir','Block and track the phone on Sanchar Saathi (CEIR)','You need the police report number, your IMEI (on the box or bill) and an ID.',LINK.ss);a('sim','Block your SIM at your mobile operator','Get a new SIM with the same number. This protects your UPI and bank OTPs.')}
+  if(['Wallet','Bag','Documents','Phone'].includes(p.category)){a('bank','Block your bank cards and UPI in your bank app','Do this first if you had cards or UPI.');a('aadhaar','Lock your Aadhaar biometrics','If Aadhaar was in the wallet or bag.',LINK.uid)}
+  if(p.category==='Pet') a('pet','Walk the area calling your pet\'s name, early morning and late evening','Leave something with your smell (a worn T-shirt) at the place it went missing.');
+  if(p.chan==='cab'){a('cab','Open the ride app → your trip → Help → "I lost an item"','The app connects you to the driver without sharing your number.');a('cab2','If it was a street taxi or auto, note the stand and number plate','Auto stands and taxi unions often know their drivers.')}
+  if(p.chan==='train'){a('rail','Call 139 or register on RailMadad','Give your train number, coach and seat. RPF can check the coach at the next stations.',LINK.rm);a('rail2','Ask at the station master or RPF post at the last station','Items swept from trains are often logged at the end-of-line station.')}
+  if(p.chan==='metro'){a('metro','Go to the station control room or customer care desk','Metro staff log found items and send them to a central lost & found office.');a('metro2','Note your entry and exit stations and the time','This tells staff which trains to check.')}
+  if(p.chan==='airport'){a('air','Fill in the airport lost & found form, or visit the desk','Airports keep items for about 90 days. Bank cards may be destroyed after about 72 hours.');a('air2','If it was on the plane, contact the airline','Use the airline app or website. Keep your boarding pass.')}
+  if(p.chan==='bus') a('bus','Call the bus depot of that route','Give the route number, bus number if seen, and the time.');
+  if(p.chan==='street'||p.chan==='unsure') a('shop','Ask the shops, mall security or temple office where you were','Many keep a found-items register.');
+  a('police',p.city==='delhi'?'File a lost report on the Delhi Police Lost & Found portal':'File a lost-article report with your local police','You get a report number. You need it for CEIR, SIM replacement and new documents.',p.city==='delhi'?LINK.dp:null);
+  a('poster','Make a poster and post it on the FindLost feed','Then share it to your society and local groups.');
+  return T;
+}
+
+/* ============ HOPE & CALM ============ */
+const HOPE=['Take one slow breath. You are doing the right things, in the right order.','Every place you rule out makes the next guess sharper. That is how the maths works.','Honest people hand in lost things every day. That is why lost-property desks exist.','Phones blocked on Sanchar Saathi come back about 1 time in 3. Blocking it is worth it.','It is okay to feel upset. Let\'s just do the next small step.','You don\'t have to do everything at once. One tick at a time.','The first day matters most, and you are acting on it right now.','Ask for help. A friend calling your phone while you search doubles your effort.'];
+const HOPE_P=['Stay with us. Police, railway staff and Childline find missing people every day.','Keep your phone charged and on. Ask one person to stay at home in case they come back.','Share the photo widely. Many people are found because someone recognised them.'];
+const hope=()=>{const arr=isPerson()?HOPE_P:HOPE;return arr[Math.floor(Math.random()*arr.length)]};
+function openCalm(){S('calmMsg').textContent=hope();S('musicLink').hidden=isPerson();S('calmModal').classList.add('on')}
+setInterval(()=>{const b=S('breathTxt');if(b) b.textContent=b.textContent==='Breathe in'?'Breathe out':'Breathe in'},4000);
+S('calmLink').addEventListener('click',e=>{e.preventDefault();openCalm()});
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m||e.target.dataset.close!==undefined) m.classList.remove('on')}));
+function confetti(){const cols=['#0a5cff','#0f7a3d','#c2410c','#f1d36b','#7c3aed'];for(let i=0;i<60;i++){const d=document.createElement('i');d.className='confetti';d.style.left=Math.random()*100+'vw';d.style.background=cols[i%5];d.style.animationDelay=Math.random()*0.8+'s';document.body.appendChild(d);setTimeout(()=>d.remove(),3600)}}
+
+/* ============ GAME (items only, never for missing people) ============ */
+const LEVELS=[[0,'Starter'],[50,'Searcher'],[120,'Tracker'],[220,'Detective'],[350,'Super finder']];
+const BADGES=[['first','First step'],['reported','Reported it'],['blocked','Blocked it'],['scout','Spot scout'],['poster','Poster made'],['sharer','Spread the word'],['coverage','50% covered']];
+function addXP(c,n,why){if(c.p.category==='Person') return;c.xp=(c.xp||0)+n;toast(`+${n} XP · ${why}`)}
+function badge(c,id){c.badges=c.badges||{};if(c.badges[id]||c.p.category==='Person') return;c.badges[id]=1;const b=BADGES.find(x=>x[0]===id);setTimeout(()=>toast('Badge unlocked: '+b[1]),1400)}
+const levelOf=x=>{let l=LEVELS[0],i=0;LEVELS.forEach((v,j)=>{if(x>=v[0]){l=v;i=j}});return {i,name:l[1],next:LEVELS[i+1]?.[0]??null,base:l[0]}};
+
+/* ============ MAP ============ */
+const map=L.map('map',{zoomControl:true}).setView(cityOf(startCity).c,12);
+L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${CONFIG.GEOAPIFY_KEY}`,{maxZoom:20,attribution:'© Geoapify · © OpenMapTiles · © OpenStreetMap contributors'}).addTo(map);
+let heat=null,baseM=null;
+const candL=L.layerGroup().addTo(map),deskL=L.layerGroup().addTo(map);
+function setBase(lat,lng,label,fly=true){S('latlng').value=`${lat.toFixed(6)}, ${lng.toFixed(6)}`;if(baseM) map.removeLayer(baseM);baseM=L.marker([lat,lng],{icon:L.divIcon({className:'',html:'<div class="basepin"></div>',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map).bindPopup(`<b>${esc(label||'Last seen')}</b>`);if(fly) map.setView([lat,lng],14)}
+map.on('click',e=>{if(location.hash===''||location.hash==='#find') setBase(e.latlng.lat,e.latlng.lng,'Picked on map',false)});
+function getBase(){const p=S('latlng').value.split(',').map(parseFloat);if(p.length===2&&isFinite(p[0])&&isFinite(p[1])) return {lat:p[0],lng:p[1]};const c=cityOf(S('city').value);return {lat:c.c[0],lng:c.c[1]}}
+S('gpsBtn').addEventListener('click',()=>{if(!navigator.geolocation){status('Location is not available on this device.','err');return}navigator.geolocation.getCurrentPosition(pos=>setBase(pos.coords.latitude,pos.coords.longitude,'My location'),()=>status('Could not get your location. Tap the map instead.','err'),{enableHighAccuracy:true,timeout:10000})});
+function buildAC(){
+  const el=S('placeSearch');el.innerHTML='';const c=cityOf(S('city').value);
+  const Ctor=window.autocomplete?.GeocoderAutocomplete;
+  if(!Ctor){el.innerHTML='<div class="muted tiny">Place search is unavailable. Tap the map instead.</div>';return}
+  try{const ac=new Ctor(el,CONFIG.GEOAPIFY_KEY,{placeholder:`Search a place in ${c.name}…`,debounceDelay:250,limit:8,skipIcons:true,lang:'en'});
+    try{ac.addFilterByCountry(['in']);ac.addBiasByProximity({lon:c.c[1],lat:c.c[0]});ac.addFilterByCircle({lon:c.c[1],lat:c.c[0],radiusMeters:c.km*1000})}catch(e){}
+    ac.on('select',v=>{if(!v?.geometry) return;const [lng,lat]=v.geometry.coordinates;setBase(lat,lng,v.properties?.formatted)})}catch(e){el.innerHTML='<div class="muted tiny">Place search is unavailable. Tap the map instead.</div>'}
+}
+S('city').addEventListener('change',()=>{const k=S('city').value,c=cityOf(k);local.set('sl_city',k);setBase(c.c[0],c.c[1],c.name+' centre');buildAC();renderAgents()});
+
+/* ============ BEHAVIOUR ============ */
+const FAM=[[/mall|department|supermarket/,'shopping'],[/hospital|clinic/,'medical'],[/station|halt|bus_station|terminal|stop/,'transit'],[/worship/,'worship'],[/police|lost_property|information/,'security'],[/taxi/,'taxi'],[/cafe|restaurant|fast_food/,'food'],[/park/,'park']];
+const famOf=t=>{t=(t||'').toLowerCase();for(const [re,f] of FAM) if(re.test(t)) return f;return 'other'};
+const PERSONA={normal:{sp:1,pref:{}},elderly:{sp:.6,pref:{medical:1.3,security:1.15}},sales:{sp:1.3,pref:{shopping:1.2,taxi:1.3,food:1.1}},student:{sp:1,pref:{transit:1.2,food:1.1}},parent:{sp:.9,pref:{shopping:1.15,medical:1.15,food:1.1}}};
+const PURPOSE={medical:{medical:1.5},commute:{transit:1.4,food:1.05},shopping:{shopping:1.5,food:1.1},worship:{worship:1.6},travel:{transit:1.5,taxi:1.2},leisure:{food:1.25,shopping:1.15,park:1.1}};
+function prefsFor(p){const o={};for(const x of [PERSONA[p.persona]?.pref,PURPOSE[p.purpose],CH[p.chan].fam,p.rain?{shopping:1.2,transit:1.15,park:.7}:{},p.category==='Person'?{security:1.4,medical:1.3,transit:1.3,worship:1.2}:{}]) for(const [k,v] of Object.entries(x||{})) o[k]=(o[k]||1)*v;for(const k in o) o[k]=Math.max(.6,Math.min(2,o[k]));return o}
+function speedFor(p){if(p.category==='Person') return 3.5*(p.persona==='elderly'?.7:1);let s=({walk:5,car:22,train:40}[CH[p.chan].mode]||5)*(PERSONA[p.persona]?.sp||1);if(p.rain) s*=.85;return s}
+function crowd(t,h){t=(t||'').toLowerCase();
+  if(/mall|department|supermarket/.test(t)) return h>=17&&h<=21?.9:h>=12?.65:h>=10?.55:.3;
+  if(/station|halt|bus_station|terminal/.test(t)) return (h>=8&&h<=11)||(h>=17&&h<=21)?.9:h>=6&&h<23?.6:.35;
+  if(/worship/.test(t)) return (h>=6&&h<=9)||(h>=18&&h<=20)?.8:.5;
+  if(/restaurant|cafe|fast_food/.test(t)) return h>=12&&h<=15?.7:h>=19&&h<=22?.85:.4;
+  if(/hospital|clinic/.test(t)) return h>=9&&h<=17?.7:.45;
+  return .4}
+
+/* ============ LIVE DATA ============ */
+const OVERPASS='https://overpass-api.de/api/interpreter?data=';
+function parseOSM(d,fb){const out=[],seen=new Set();for(const el of d.elements||[]){const t=el.tags||{};const lat=el.lat??el.center?.lat,lng=el.lon??el.center?.lon;if(!lat||!lng) continue;const type=t.amenity||t.aeroway||t.railway||t.shop||t.leisure||'place';const name=t['name:en']||t.name||fb;const k=(name+'|'+type+'|'+lat.toFixed(3)).toLowerCase();if(seen.has(k)) continue;seen.add(k);out.push({name,type,lat,lng,phone:t.phone||t['contact:phone']||''})}return out}
+async function overpass(q){try{return await (await fetchT(OVERPASS+encodeURIComponent(q),25000)).json()}catch(e){return await (await fetchT('https://overpass.kumi.systems/api/interpreter?data='+encodeURIComponent(q),25000)).json()}}
+async function fetchDesks(b,km){const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;try{return parseOSM(await overpass(`[out:json][timeout:25];(nwr${A}["amenity"~"^(police|lost_property|information|bus_station)$"];nwr${A}["railway"~"^(station|halt)$"];nwr${A}["aeroway"="terminal"];);out center 400;`),'Service desk')}catch(e){mlog('! desks feed failed — continuing without them');return []}}
+async function fetchPlaces(b,km){const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;try{return parseOSM(await overpass(`[out:json][timeout:25];(nwr${A}["amenity"~"^(hospital|clinic|place_of_worship|taxi|restaurant|cafe|fast_food|police)$"]["name"];nwr${A}["shop"~"^(mall|supermarket|department_store)$"];nwr${A}["railway"~"^(station|halt)$"];nwr${A}["leisure"="park"]["name"];);out center 2500;`),'(unnamed)')}catch(e){mlog('! places feed failed — ranking uses movement only');return []}}
+async function roadBearing(a,b){try{const j=await (await fetchT(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false&steps=true`,10000)).json();const v=j?.routes?.[0]?.legs?.[0]?.steps?.[0]?.maneuver?.bearing_after;return typeof v==='number'?v:null}catch(e){return null}}
+async function rainAt(b,hours){try{const n=Math.min(72,Math.max(1,Math.ceil(hours)+1));const j=await (await fetchT(`https://api.open-meteo.com/v1/forecast?latitude=${b.lat}&longitude=${b.lng}&hourly=precipitation&past_hours=${n}&forecast_hours=1&timezone=Asia%2FKolkata`,10000)).json();return {ok:true,mm:(j?.hourly?.precipitation||[]).reduce((a,x)=>a+(+x||0),0)}}catch(e){return {ok:false,mm:0}}}
+const CTX=new Map();
+async function context(p){
+  const r=Math.min(6,Math.max(3,p.poiRadius+2)),k=[p.base.lat.toFixed(4),p.base.lng.toFixed(4),r,p.useRoad].join('|');
+  if(CTX.has(k)){mlog('feeds: using cached desks/places/roads for this location');return CTX.get(k)}
+  mlog(`feeds: OpenStreetMap → police, lost-property desks, stations, terminals within ${Math.max(4,r)} km`);status('Finding police stations and lost-property desks near you…');
+  const desks=await fetchDesks(p.base,Math.max(4,r));mlog(`feeds: ${desks.length} desks (${desks.filter(d=>d.type==='police').length} police)`);
+  status('Loading places around you…');const places=await fetchPlaces(p.base,r);mlog(`feeds: ${places.length} named places (malls, temples, hospitals, cafes, stations)`);
+  const bearings=[];
+  if(p.useRoad){status('Reading the road network…');const anchors=[...cityOf(p.city).hubs.map(h=>({lat:h[1],lng:h[2]})),...desks.slice().sort((x,y)=>hav(p.base.lat,p.base.lng,x.lat,x.lng)-hav(p.base.lat,p.base.lng,y.lat,y.lng)).slice(0,3)];
+    (await Promise.all(anchors.map(a=>roadBearing(p.base,a)))).forEach(v=>{if(v!==null) bearings.push(v)});mlog(`feeds: OSRM road bearings [${bearings.map(b=>Math.round(b)+'°').join(', ')}]`)}
+  const ctx={desks,places,bearings};CTX.set(k,ctx);return ctx;
+}
+
+/* ============ THE TWIN ============ */
+function resample(ps){const N=ps.length,s=ps.reduce((a,q)=>a+q.w,0)||1,out=[],u0=Math.random()/N;let acc=0,i=0;const cdf=ps.map(q=>acc+=q.w/s);for(let j=0;j<N;j++){const u=u0+j/N;while(i<N-1&&u>cdf[i]) i++;out.push({lat:ps[i].lat,lng:ps[i].lng,w:1/N,desk:ps[i].desk})}return out}
+const ess=ps=>{const s=ps.reduce((a,q)=>a+q.w,0)||1;return 1/ps.reduce((a,q)=>a+(q.w/s)**2,0)};
+async function simulate(p,ctx,quiet=false){
+  const city=cityOf(p.city),sp=speedFor(p),cosL=Math.cos(p.base.lat*Math.PI/180);
+  const R=Math.min(city.km,Math.max(.4,sp*Math.max(.1,p.hours)*.3));
+  const N=2000,T=Math.max(3,Math.min(8,Math.ceil(p.hours*2))),step=sp*p.hours/T*.3;
+  const pulls=[...city.hubs.map(h=>({lat:h[1],lng:h[2]})),...ctx.desks.filter(d=>CH[p.chan].sinks.test(d.type))];
+  const alpha=p.useRoad&&ctx.bearings.length?.35:0;
+  if(!quiet) mlog(`twin: seed N=${N} particles ~ Normal(last seen, σ=${(R/3).toFixed(2)} km); speed ${sp.toFixed(1)} km/h; ${T} steps of ${(p.hours/T*60).toFixed(0)} min; road bias α=${alpha}`);
+  let ps=[];for(let i=0;i<N;i++) ps.push({lat:p.base.lat+randn()*(R/111)/3,lng:p.base.lng+randn()*(R/111)/3/cosL,w:1/N});
+  for(let t=0;t<T;t++){
+    for(const q of ps){const km=Math.max(0,step+randn()*step*.5),b=Math.random()*2*Math.PI;let dy=km*Math.sin(b),dx=km*Math.cos(b);
+      if(alpha){const rb=ctx.bearings[Math.floor(Math.random()*ctx.bearings.length)]*Math.PI/180;dy=(1-alpha)*dy+alpha*km*Math.cos(rb);dx=(1-alpha)*dx+alpha*km*Math.sin(rb)}
+      let nb=null,nd=1e9;for(const h of pulls){const d=hav(q.lat,q.lng,h.lat,h.lng);if(d<nd){nd=d;nb=h}}
+      if(nb&&nd<4){const g=Math.min(nd,.15*km+.05),ux=(nb.lng-q.lng)*cosL*111,uy=(nb.lat-q.lat)*111,n=Math.hypot(ux,uy)||1;dx+=g*ux/n;dy+=g*uy/n}
+      q.lat+=dy/111;q.lng+=dx/111/cosL}
+    for(const q of ps){const d=hav(q.lat,q.lng,p.base.lat,p.base.lng);let w=Math.exp(-(d*d)/(2*R*R));if(hav(q.lat,q.lng,city.c[0],city.c[1])>city.km) w*=.02;q.w=w}
+    const e=ess(ps);ps=resample(ps);
+    if(!quiet){mlog(`twin: step ${t+1}/${T} move ~${step.toFixed(2)} km, weight by distance kernel, ESS=${Math.round(e)}/${N} → systematic resample`);prog((t+1)/(T+2));await sleep(70)}
+  }
+  const sinks=ctx.desks.filter(d=>CH[p.chan].sinks.test(d.type)&&hav(d.lat,d.lng,p.base.lat,p.base.lng)<6);
+  const f=CH[p.chan].sinkMax*(1-Math.exp(-p.hours/CH[p.chan].tau));
+  let moved=0;if(sinks.length) for(const q of ps) if(Math.random()<f){let nb=sinks[0],nd=1e9;for(const s of sinks){const d=hav(q.lat,q.lng,s.lat,s.lng);if(d<nd){nd=d;nb=s}}q.lat=nb.lat+randn()*.0003;q.lng=nb.lng+randn()*.0003;q.desk=1;moved++}
+  if(!quiet) mlog(`custody: f = ${CH[p.chan].sinkMax} × (1 − e^(−${p.hours}/${CH[p.chan].tau})) = ${f.toFixed(3)} → ${moved} particles moved to ${sinks.length} desks`);
+  return ps;
+}
+function massNear(ps,lat,lng,r){let m=0;for(const q of ps) if(hav(q.lat,q.lng,lat,lng)<=r) m+=q.w;return m/(ps.reduce((a,q)=>a+q.w,0)||1)}
+function applyCheck(ps,c,quiet=false){
+  const m=massNear(ps,c.lat,c.lng,c.r);
+  for(const q of ps) if(hav(q.lat,q.lng,c.lat,c.lng)<=c.r) q.w*=(1-c.pod);
+  if(!quiet) mlog(`bayes: "${c.label}" checked, POD=${c.pod}. P(here)=${(m*100).toFixed(1)}% → ${(m*(1-c.pod)/(1-m*c.pod)*100).toFixed(1)}%; every other spot × 1/(1−${(m*c.pod).toFixed(3)}) = ×${(1/(1-m*c.pod)).toFixed(3)}`);
+  c.m=m;return resample(ps);
+}
+function applyExpert(ps,ex,quiet=false){
+  for(const e of ex||[]){const mult=((+e.wt||1)+(+e.wa||1))/2;if(mult===1) continue;for(const q of ps) if(hav(q.lat,q.lng,e.lat,e.lng)<=.3) q.w*=mult;
+    if(!quiet) mlog(`expert: Mattson consensus at "${e.label}": team ${e.wt}, agent ${e.wa} → mean ${mult.toFixed(2)}× prior`)}
+  return (ex||[]).length?resample(ps):ps;
+}
+function rank(p,ctx,ps,quiet=false){
+  const cell=.0025,g=new Map();
+  for(const q of ps){const k=Math.round(q.lat/cell)+','+Math.round(q.lng/cell);const e=g.get(k)||{n:0,d:0};e.n++;if(q.desk) e.d++;g.set(k,e)}
+  const cells=[...g].map(([k,e])=>{const [a,b]=k.split(',').map(Number);return {lat:a*cell,lng:b*cell,n:e.n,desk:e.d/e.n}}).sort((a,b)=>b.n-a.n);
+  const N=ps.length,peaks=[];
+  for(const c of cells){if(peaks.every(o=>hav(o.lat,o.lng,c.lat,c.lng)>.4)){c.share=massNear(ps,c.lat,c.lng,.25);peaks.push(c)}if(peaks.length>=8) break}
+  const hr=new Date(Date.now()-p.hours*3600e3).getHours(),prefs=prefsFor(p);
+  for(const c of peaks){
+    const near=ctx.places.map(q=>({...q,d:hav(c.lat,c.lng,q.lat,q.lng)})).filter(q=>q.d<=p.poiRadius).map(q=>{const bm=prefs[famOf(q.type)]||1;return {...q,s:crowd(q.type,hr)*bm/(1+q.d),bm}}).sort((a,b)=>b.s-a.s);
+    let deskN=null,dd=1e9;for(const s of ctx.desks){const d=hav(c.lat,c.lng,s.lat,s.lng);if(d<dd){dd=d;deskN=s}}
+    c.fit=near.length?clamp01(.5+near.slice(0,5).reduce((a,q)=>a+q.bm-1,0)/5):.5;
+    c.place=c.desk>.5&&deskN&&dd<.3?deskN:near[0]||(deskN&&dd<.3?deskN:null);
+    c.label=c.place&&c.place.name!=='(unnamed)'?c.place.name:`Area near ${c.lat.toFixed(4)}, ${c.lng.toFixed(4)}`;
+    c.kind=c.desk>.5?'Lost-property / desk':c.place?c.place.type.replace(/_/g,' '):'area';
+    const travel=10+hav(p.base.lat,p.base.lng,c.lat,c.lng)/18*60;c.mins=Math.round(travel);
+    c.pos=c.share*(.6+.4*c.fit)*.7;c.value=c.pos/travel*60;c.near=near.slice(0,3);
+  }
+  const chks=(curCase()?.checks||[]).concat(TLIVE?.c?.checks||[]);
+  for(const c of peaks){c.checked=chks.some(k=>hav(k.lat,k.lng,c.lat,c.lng)<=k.r);c.sortv=c.value*(c.checked?.5:1)}
+  peaks.sort((a,b)=>b.sortv-a.sortv).forEach((c,i)=>c.rank=i+1);
+  const ds=ps.map(q=>hav(q.lat,q.lng,p.base.lat,p.base.lng)).sort((a,b)=>a-b);
+  const res={peaks,r90:ds[Math.floor(ds.length*.9)]||0,deskShare:ps.filter(q=>q.desk).length/N};
+  if(!quiet&&peaks[0]) mlog(`rank: next = argmax P·POD/minutes (already-checked spots ×0.5) → #1 "${peaks[0].label}" P=${(peaks[0].share*100).toFixed(1)}%, POS=${(peaks[0].pos*100).toFixed(1)}%, ${peaks[0].mins} min, ${(peaks[0].value*100).toFixed(1)}%/hour. R90=${res.r90.toFixed(2)} km`);
+  return res;
+}
+
+/* ============ DRAW ============ */
+function draw(ps,ctx,res,checks=[]){
+  if(heat) map.removeLayer(heat);
+  const hi=.12*Math.max(.15,Math.min(1,(res.r90||4)/4));heat=L.heatLayer(ps.map(q=>[q.lat,q.lng,hi]),{radius:18,blur:16,maxZoom:15,max:1,minOpacity:.05}).addTo(map);
+  candL.clearLayers();deskL.clearLayers();
+  ctx.desks.forEach(s=>{const cop=s.type==='police';L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:`<div class="${cop?'cop':'desk'}">${cop?'P':'L'}</div>`,iconSize:[22,22],iconAnchor:[11,11]})}).addTo(deskL).bindPopup(`<b>${esc(s.name)}</b><br>${esc(s.type.replace(/_/g,' '))}${s.phone?`<br><a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>`:''}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a>`)});
+  checks.forEach(c=>L.circle([c.lat,c.lng],{radius:c.r*1000,color:'#8a939e',weight:1,fillOpacity:.15}).addTo(candL));
+  res.peaks.forEach(c=>L.marker([c.lat,c.lng],{zIndexOffset:1000,icon:L.divIcon({className:'',html:`<div class="pin">${c.rank}</div>`,iconSize:[28,28],iconAnchor:[14,14]})}).addTo(candL).bindPopup(`<b>#${c.rank} ${esc(c.label)}</b><br><a href="https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}" target="_blank" rel="noopener">Directions</a>`));
+}
+function fitTo(p,res){map.fitBounds(L.latLngBounds([[p.base.lat,p.base.lng],...res.peaks.map(c=>[c.lat,c.lng])]).pad(.2),{maxZoom:15})}
+
+/* ============ CASES (saved on this phone + cloud when logged in) ============ */
+let TLIVE=null;
+let CASES=local.get('sl_cases3',{}),CUR=local.get('sl_cur3',null),LIVE=null;
+function saveCase(c){c.updated=Date.now();CASES[c.id]=c;if(!local.set('sl_cases3',CASES)){for(const x of Object.values(ADS).sort((a,b)=>a.created-b.created)){if(x.photo){x.photo='';local.set('sl_ads3',ADS);if(local.set('sl_cases3',CASES)) break}}}local.set('sl_cur3',c.id);CUR=c.id;Cloud.saveCase(c);renderResume()}
+const curCase=()=>CASES[CUR]||null;
+function readInputs(){return {city:S('city').value,chan:chan(),base:getBase(),category:S('category').value,declared:+S('declared').value||0,desc:S('desc').value.trim(),hours:Math.max(0,parseFloat(S('hours').value)||0),persona:S('persona').value,purpose:S('purpose').value,rainSel:S('raining').value,rain:S('raining').value==='yes',poiRadius:parseFloat(S('poiRadius').value)||1.5,useRoad:S('useRoad').checked}}
+function fillInputs(p){S('city').value=p.city;S('category').value=p.category;S('declared').value=p.declared;S('desc').value=p.desc;S('hours').value=p.hours;S('persona').value=p.persona||'normal';S('purpose').value=p.purpose||'commute';const r=document.querySelector(`input[name=chan][value=${p.chan}]`);if(r) r.checked=true;setBase(p.base.lat,p.base.lng,'Last seen');renderSOS()}
+function renderResume(){
+  const list=Object.values(CASES).filter(c=>c.status!=='closed').sort((a,b)=>b.updated-a.updated);
+  S('resumeBox').innerHTML=list.length?`<div class="card" style="margin-top:0;background:var(--soft)"><b>Your cases</b>${list.slice(0,4).map(c=>`<div class="row" style="align-items:center;margin-top:6px"><span style="flex:3" class="small">${esc(c.p.category==='Person'?'Missing person':c.p.category)} · ${esc(CH[c.p.chan].label)} · ${esc(cityOf(c.p.city).name)} <span class="muted tiny">${timeAgo(c.updated)}${c.status==='found'?' · found':''}${c.plan==='deepdive'?' · Deep Dive':''}</span></span><button class="ghost sm" data-open="${c.id}" style="flex:0 0 auto">Open</button></div>`).join('')}<button class="ghost sm" id="newCase" style="margin-top:8px">Start a new case</button></div>`:'';
+}
+S('resumeBox').addEventListener('click',e=>{const id=e.target.dataset.open;if(id){CUR=id;local.set('sl_cur3',id);fillInputs(CASES[id].p);runFind(true)}if(e.target.id==='newCase'){CUR=null;local.set('sl_cur3',null);LIVE=null;S('results').innerHTML='';toast('New case. Fill in the steps below.')}});
+
+/* ============ FIND FLOW ============ */
+async function runFind(resume=false){
+  const b=S('runBtn');b.disabled=true;b.textContent='Working…';prog(.02);
+  try{
+    const p=readInputs();local.set('sl_chan',p.chan);
+    mlog('──────── new run ────────');
+    status(hope());
+    let weather=null;
+    if(p.rainSel==='auto'){weather=await rainAt(p.base,p.hours);p.rain=weather.ok&&weather.mm>=.5;mlog(`weather: Open-Meteo rain in last ${Math.ceil(p.hours)+1} h = ${weather.ok?weather.mm.toFixed(1)+' mm':'unavailable'} → rain=${p.rain}`)}
+    const ctx=await context(p);
+    let c=curCase();
+    if(!c||(!resume&&c.p.category!==p.category)){c={id:uid('c'),created:Date.now(),p,checks:[],todo:{},expert:[],timeline:[{t:Date.now(),who:'You',msg:'Case started'}],xp:0,badges:{},plan:'free',status:'open',missions:{}};addXP(c,10,'case started');badge(c,'first')}
+    c.p=p;
+    let ps=await simulate(p,ctx);
+    ps=applyExpert(ps,c.expert);
+    for(const k of c.checks) ps=applyCheck(ps,k);
+    const res=rank(p,ctx,ps);prog(1);
+    LIVE={p,ctx,ps,res,weather,cid:c.id};
+    c.top=res.peaks.slice(0,3).map(x=>({rank:x.rank,label:x.label,lat:x.lat,lng:x.lng}));
+    saveCase(c);
+    draw(ps,ctx,res,c.checks);fitTo(p,res);renderResults();clearStatus();refreshRequest();
+    S('logStat').textContent=`${res.peaks.length} spots · R90 ${res.r90.toFixed(1)} km`;
+    if(innerWidth<=980) S('results').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){console.error(e);status('Something went wrong: '+(e.message||e),'err');mlog('! error: '+(e.message||e))}
+  finally{b.disabled=false;b.textContent='Show me where to look';setTimeout(()=>prog(0),1200)}
+}
+function coverage(c){let miss=1;for(const k of c.checks) miss*=1-(k.m||0)*k.pod;return 1-miss}
+function markChecked(i,pod){
+  const c=curCase(),x=LIVE.res.peaks[i];const chk={lat:x.lat,lng:x.lng,r:.25,pod,label:x.label,t:Date.now(),by:'You'};
+  LIVE.ps=applyCheck(LIVE.ps,chk);c.checks.push(chk);c.timeline.push({t:Date.now(),who:'You',msg:`Checked ${x.label} (${pod>.7?'searched well':'quick look'}) — not there`});
+  addXP(c,pod>.7?25:15,'spot checked');if(c.checks.length>=2) badge(c,'scout');if(coverage(c)>=.5) badge(c,'coverage');
+  LIVE.res=rank(LIVE.p,LIVE.ctx,LIVE.ps);saveCase(c);
+  draw(LIVE.ps,LIVE.ctx,LIVE.res,c.checks);renderResults();
+  const msg=hope();status(`${x.label} is now less likely. The other spots moved up. ${msg}`);
+  if(c.checks.length>=4&&!c.calmShown&&c.p.category!=='Person'){c.calmShown=1;saveCase(c);setTimeout(openCalm,1500)}
+}
+function foundIt(){const c=curCase();c.status='found';c.timeline.push({t:Date.now(),who:'You',msg:c.p.category==='Person'?'They are safe':'Found it!'});addXP(c,50,'found!');saveCase(c);rebuildLearn();if(c.p.category!=='Person') confetti();renderResults();
+  Object.values(local.get('sl_ads3',{})).filter(a=>a.caseId===c.id).forEach(a=>{a.status='resolved';saveAd(a)})}
+function renderResults(){
+  const {p,ctx,res,weather}=LIVE,c=curCase(),person=p.category==='Person';
+  const todo=checklist(p),fee=finderFee(p.declared,0),o=odds(p),cov=coverage(c);
+  const police=ctx.desks.filter(d=>d.type==='police').map(s=>({...s,d:hav(p.base.lat,p.base.lng,s.lat,s.lng)})).sort((a,b)=>a.d-b.d).slice(0,4);
+  const desks=ctx.desks.filter(d=>CH[p.chan].sinks.test(d.type)&&d.type!=='police').map(s=>({...s,d:hav(p.base.lat,p.base.lng,s.lat,s.lng)})).sort((a,b)=>a.d-b.d).slice(0,4);
+  const hosp=person?ctx.places.filter(q=>/hospital|clinic/.test(q.type)).map(s=>({...s,d:hav(p.base.lat,p.base.lng,s.lat,s.lng)})).sort((a,b)=>a.d-b.d).slice(0,4):[];
+  const lv=levelOf(c.xp||0),done=todo.filter(t=>c.todo[t.id]).length;
+  const missions=[['Do 3 checklist steps',done>=3],['Check 2 spots',c.checks.length>=2],['Make a poster',!!c.badges?.poster],['Share your poster',!!c.badges?.sharer]];
+  const placeTable=(arr,title)=>arr.length?`<h3 style="margin-top:18px">${title}</h3><table><tbody>${arr.map(s=>`<tr><td>${esc(s.name)}<div class="muted tiny">${esc(s.type.replace(/_/g,' '))}${s.phone?` · <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>`:''}</div></td><td style="white-space:nowrap">${s.d.toFixed(1)} km</td><td><a href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Go</a></td></tr>`).join('')}</tbody></table>`:'';
+  const urg=person?'Every hour matters. Police first, then share the photo.':p.hours<24?`Act in the next ${Math.max(1,Math.round(24-p.hours))} hours. Your chances are best in the first day.`:p.hours<72?'It has been more than a day. Desks still hold items, so file every report today.':'It has been more than 3 days. Items usually move to central lost-property offices or police. Focus on reports and desks.';
+  S('results').innerHTML=`
+  ${c.status==='found'?`<div class="hope" style="background:#e8f5ec"><div style="flex:1"><p><b>${person?'They are safe. We are so relieved for you.':'You found it. We\'re so glad.'}</b></p>${c.outcome?`<p class="small">Thank you for telling us. It helps the next person.</p>`:`<p class="small">Where did ${person?'they turn up':'it turn up'}? This teaches FindLost to guess better next time.</p>
+     <select id="ocType" aria-label="Where it turned up"><option>At a spot FindLost showed</option><option>At a lost-property desk</option><option>With the police</option><option>Someone returned it to me</option><option>The cab or driver had it</option><option>Somewhere else</option></select>
+     <input id="ocNote" placeholder="Place name, e.g. Dadar station master" style="margin-top:6px"/><button class="sm" id="ocSave" style="margin-top:6px">Save</button>`}</div></div>`:''}
+  ${c.status==='closed'?`<div class="hope"><div><p><b>You've stopped searching for now.</b> That's okay. You did everything right. If it turns up, open this case and tap "I found it". We'll keep your poster on the feed.</p><button class="ghost sm" id="reopenBtn" style="margin-top:6px">Search again</button></div></div>`:''}
+  ${person?`<div class="sos"><h3>Police first</h3><p class="small" style="margin:6px 0 0">Go to the nearest police station below and ask them to register a missing person report. Take a recent photo.</p><a class="call" href="tel:112">Call 112</a><a class="call" href="tel:1098" style="background:#1e3a8a">Childline 1098</a></div>${placeTable(police,'Nearest police stations')}`:''}
+  <div class="hope"><div><p>${esc(hope())}</p><button class="ghost sm" id="calmBtn" style="margin-top:6px">Take a calm minute</button></div></div>
+  ${person?'':`<div class="card">
+    <div class="odds"><div class="ring" style="--p:${Math.round(o*100)}"><span>${Math.round(o*100)}%</span></div>
+    <div><b>Typical chance of getting a ${esc(p.category.toLowerCase())} back from a ${esc(CH[p.chan].label.toLowerCase())}</b><div class="muted tiny">${esc(oddsNote(p))}</div></div></div>
+    <div class="urg">${urg}</div>
+    <div class="cov"><span class="small" style="flex:0 0 auto">Search coverage</span><div class="bar" style="flex:1"><i style="width:${Math.round(cov*100)}%;background:var(--ok)"></i></div><b class="small">${Math.round(cov*100)}%</b></div>
+    <div class="muted tiny" style="margin-top:6px">9 in 10 paths end within ${res.r90<1?Math.round(res.r90*1000)+' m':res.r90.toFixed(1)+' km'}. About ${Math.round(res.deskShare*100)}% have likely reached a desk.${weather?.ok?` Rain: ${weather.mm>=.5?weather.mm.toFixed(1)+' mm':'none'}.`:''}</div>
+  </div>
+  <div class="card"><div class="game"><div class="lvl"><b>${c.xp||0}</b>XP</div><div><b>${lv.name}</b>${lv.next?`<div class="bar" style="margin-top:6px"><i style="width:${Math.round(((c.xp||0)-lv.base)/(lv.next-lv.base)*100)}%;background:#f1b400"></i></div><div class="muted tiny">${lv.next-(c.xp||0)} XP to the next level</div>`:''}</div></div>
+    <div style="margin-top:10px">${missions.map(m=>`<div class="mission ${m[1]?'done':''}"><span>${m[0]}</span><span>${m[1]?'Done':'To do'}</span></div>`).join('')}</div>
+    <div class="badges">${BADGES.map(b=>`<span class="chip ${c.badges?.[b[0]]?'on':''}">${b[1]}</span>`).join('')}</div></div>`}
+  <h3 style="margin-top:18px">Do these now <span class="muted tiny">${done}/${todo.length} done</span></h3>
+  <div class="card" style="margin-top:8px;padding:6px 12px">${todo.map(t=>`<div class="todo ${c.todo[t.id]?'done':''}"><input type="checkbox" data-todo="${t.id}" ${c.todo[t.id]?'checked':''} aria-label="Mark done"><div class="t"><b>${esc(t.t)}</b><div class="muted tiny">${esc(t.d)}${t.link?` <a href="${t.link}" target="_blank" rel="noopener">Open site</a>`:''}${t.id==='poster'||t.id==='photo'?' <a href="#post">Make poster</a>':''}</div></div></div>`).join('')}</div>
+  ${person?placeTable(hosp,'Hospitals nearby'):''}
+  <h3 style="margin-top:18px">${person?'Places to check and alert':'Check these spots in this order'}</h3>
+  <p class="muted tiny" style="margin:2px 0 0">Ordered by chance of success for each hour you spend. After you check a spot, tell us and the list updates.</p>
+  ${res.peaks.map((x,i)=>`<div class="cand">
+    <div class="top" data-go="${i}"><span class="num">${x.rank}</span><div style="flex:1"><b>${esc(x.label)}</b><div class="muted tiny">${x.checked?'<b>Checked once</b> · ':''}${esc(x.kind)} · about ${x.mins} min away · ${(x.share*100).toFixed(1)}% chance it's here</div>
+      <div class="bar" style="margin-top:6px"><i style="width:${Math.min(100,Math.round(x.value/res.peaks[0].value*100))}%"></i></div></div></div>
+    ${x.checked&&x.desk>.5?`<div class="tiny" style="margin:6px 0 0 36px;color:var(--warn)">Still worth asking again in a few hours. Found items keep reaching desks over time.</div>`:''}
+    ${x.near.length?`<div class="tiny muted" style="margin:6px 0 0 36px">Ask at: ${x.near.map(q=>esc(q.name)).join(' · ')}</div>`:''}
+    <div class="row" style="margin:8px 0 0 36px"><a href="https://www.google.com/maps/dir/?api=1&destination=${x.lat},${x.lng}" target="_blank" rel="noopener"><button class="ghost sm" style="width:100%">Directions</button></a><button class="ghost sm" data-chk="${i}" data-pod="0.5">Quick look, not here</button><button class="ghost sm" data-chk="${i}" data-pod="0.85">Searched well, not here</button></div>
+  </div>`).join('')}
+  ${person?'':placeTable(desks,'Lost-property desks nearby')+placeTable(police,'Police stations nearby')}
+  ${c.timeline.length>1||c.plan==='deepdive'?`<h3 style="margin-top:18px">Case timeline ${c.plan==='deepdive'?'<span class="chip">Deep Dive</span>':''}</h3><div class="tl">${c.timeline.slice(-10).reverse().map(t=>`<div><b>${esc(t.who)}</b> <span class="muted tiny">${timeAgo(t.t)}</span><br>${esc(t.msg)}</div>`).join('')}</div>`:''}
+  <div class="row" style="margin-top:14px"><a href="#post"><button class="ghost" style="width:100%">Make a poster</button></a><button class="green" id="foundBtn" ${c.status==='found'?'disabled':''}>${person?'They are safe':'I found it!'}</button>${person||c.status!=='open'?'':'<button class="ghost" id="stopBtn">Stop searching</button>'}</div>
+  ${person?'':`<div class="card" style="border:2px solid var(--acc)"><h3>Want our team on your case?</h3><p class="small" style="margin:6px 0">A <b>Deep Dive</b> (₹199 a year) adds our analyst's judgement and agents' field reports to this map. A <b>search agent</b> goes to the spots for <b>${inr(fee.fee)}</b>, paid only on recovery.</p><div class="row"><a href="#plans"><button class="ghost" style="width:100%">Deep Dive</button></a><a href="#agents"><button style="width:100%">Send an agent</button></a></div></div>`}
+  ${!Cloud.user?`<p class="muted tiny" style="margin-top:12px">Your progress is saved on this phone. <a href="#" id="saveLink">Log in to keep it on any device.</a></p>`:''}`;
+}
+S('results').addEventListener('click',e=>{
+  const t=e.target.closest('[data-chk],[data-go],#calmBtn,#foundBtn,#saveLink,#stopBtn,#reopenBtn,#ocSave');if(!t) return;
+  if(t.id==='calmBtn') return openCalm();
+  if(t.id==='foundBtn') return foundIt();
+  if(t.id==='stopBtn'){const c=curCase();c.status='closed';c.timeline.push({t:Date.now(),who:'You',msg:'Stopped searching for now'});saveCase(c);rebuildLearn();return renderResults()}
+  if(t.id==='reopenBtn'){const c=curCase();c.status='open';saveCase(c);rebuildLearn();return renderResults()}
+  if(t.id==='ocSave'){const c=curCase();c.outcome={type:S('ocType').value,note:S('ocNote').value.trim().slice(0,200),t:Date.now()};c.timeline.push({t:Date.now(),who:'You',msg:'Turned up: '+c.outcome.type+(c.outcome.note?' — '+c.outcome.note:'')});saveCase(c);mlog(`learn: outcome saved (${c.outcome.type}) → joins the calibration data for ${c.p.category} | ${CH[c.p.chan].label}`);return renderResults()}
+  if(t.id==='saveLink'){e.preventDefault();return openAcct()}
+  if(t.dataset.chk!==undefined) return markChecked(+t.dataset.chk,+t.dataset.pod);
+  const x=LIVE.res.peaks[+t.dataset.go];map.setView([x.lat,x.lng],16);if(innerWidth<=980) scrollTo({top:0,behavior:'smooth'});
+});
+S('results').addEventListener('change',e=>{const id=e.target.dataset.todo;if(!id) return;const c=curCase();c.todo[id]=e.target.checked;
+  if(e.target.checked){addXP(c,10,'step done');if(['police','p112'].includes(id)) badge(c,'reported');if(['ceir','sim','bank'].includes(id)) badge(c,'blocked');c.timeline.push({t:Date.now(),who:'You',msg:'Done: '+checklist(c.p).find(t=>t.id===id).t})}
+  saveCase(c);renderResults()});
+S('runBtn').addEventListener('click',()=>runFind(false));
+S('demoBtn').addEventListener('click',()=>{S('city').value='mumbai';buildAC();renderAgents();CUR=null;setBase(19.0178,72.8478,'Dadar (demo)');S('category').value='Bag';S('declared').value=6000;S('desc').value='Brown leather bag, a gift from my mother, small tear near the zip';document.querySelector('input[name=chan][value=train]').checked=true;S('hours').value=1.5;renderSOS();status('Demo filled in: a loved bag lost on a local train near Dadar. Press "Show me where to look".')});
+
+/* ============ WHAT-IF ============ */
+const SCF=[['hours','Hours ago','num'],['chan','Where',Object.entries(CH).map(([k,c])=>[k,c.label])],['rainSel','Rain',[['no','No'],['yes','Yes']]],['persona','Who',[['normal','Adult'],['elderly','Elderly'],['sales','Salesperson'],['student','Student'],['parent','Parent']]]];
+const COL=['#0a5cff','#c2410c','#0f7a3d','#7c3aed'];
+let scen=[{n:'A',o:{}},{n:'B',o:{hours:6}},{n:'C',o:{chan:'cab'}}];
+function renderSc(){const b=readInputs();S('scList').innerHTML=scen.map((s,i)=>`<div class="sc" style="border-left:5px solid ${COL[i]}"><div class="row" style="align-items:center"><b style="flex:3">Scenario ${s.n}${i?'':' — my case'}</b>${i?`<button class="ghost sm" data-del="${i}" style="flex:0 0 auto">Remove</button>`:''}</div>${i?`<div class="row">${SCF.map(([k,l,t])=>{const v=s.o[k]??(k==='rainSel'?(b.rain?'yes':'no'):b[k]);return `<div><label for="sc${i}${k}">${l}</label>${t==='num'?`<input id="sc${i}${k}" data-i="${i}" data-k="${k}" type="number" min="0" step="0.5" value="${v}">`:`<select id="sc${i}${k}" data-i="${i}" data-k="${k}">${t.map(([a,cc])=>`<option value="${a}" ${a===v?'selected':''}>${cc}</option>`).join('')}</select>`}</div>`}).join('')}</div>`:'<div class="muted tiny">Uses everything on the Find tab.</div>'}</div>`).join('');S('addSc').disabled=scen.length>=4}
+S('scList').addEventListener('change',e=>{const k=e.target.dataset.k;if(!k) return;scen[+e.target.dataset.i].o[k]=k==='hours'?+e.target.value:e.target.value});
+S('scList').addEventListener('click',e=>{if(e.target.dataset.del){scen.splice(+e.target.dataset.del,1);scen.forEach((s,i)=>s.n='ABCD'[i]);renderSc()}});
+S('addSc').addEventListener('click',()=>{if(scen.length<4){scen.push({n:'ABCD'[scen.length],o:{}});renderSc()}});
+let scRes=[];
+S('runSc').addEventListener('click',async()=>{const b=S('runSc');b.disabled=true;b.textContent='Comparing…';
+  try{const base=readInputs();const ctx=await context(base);scRes=[];mlog('──────── what-if comparison ────────');
+    for(const s of scen){const p={...base,...s.o};p.rain=p.rainSel==='yes';const ps=await simulate(p,ctx,true);const res=rank(p,ctx,ps,true);scRes.push({s,p,ps,ctx,res});mlog(`what-if ${s.n}: ${CH[p.chan].label}, ${p.hours} h → R90=${res.r90.toFixed(2)} km, desk share ${(res.deskShare*100).toFixed(0)}%, top "${res.peaks[0]?.label||'—'}"`);await sleep(10)}
+    const mx=Math.max(...scRes.map(x=>x.res.r90),.1);
+    S('scOut').innerHTML=`<div class="card"><h3>Search area</h3>${scRes.map((x,i)=>`<div class="cmp"><span>Scenario ${x.s.n}</span><div class="bar"><i style="width:${x.res.r90/mx*100}%;background:${COL[i]}"></i></div><span>${x.res.r90.toFixed(1)} km</span></div>`).join('')}
+    <div class="muted tiny" style="margin-top:12px">Chance of getting it back</div>${scRes.map((x,i)=>{const o=x.p.category==='Person'?0:odds(x.p);return `<div class="cmp"><span>Scenario ${x.s.n}</span><div class="bar"><i style="width:${o*100}%;background:${COL[i]}"></i></div><span>${Math.round(o*100)}%</span></div>`}).join('')}
+    <table class="stack" style="margin-top:12px"><thead><tr><th>Scenario</th><th>Look first at</th><th>At a desk by now</th><th></th></tr></thead><tbody>${scRes.map((x,i)=>`<tr><td><b style="color:${COL[i]}">${x.s.n}</b></td><td>${esc(x.res.peaks[0]?.label||'—')}</td><td>${Math.round(x.res.deskShare*100)}%</td><td><button class="ghost sm" data-show="${i}">Show</button></td></tr>`).join('')}</tbody></table></div>`;showSc(0)}catch(e){console.error(e)}finally{b.disabled=false;b.textContent='Compare'}});
+S('scOut').addEventListener('click',e=>{if(e.target.dataset.show) showSc(+e.target.dataset.show)});
+function showSc(i){const x=scRes[i];if(!x) return;draw(x.ps,x.ctx,x.res);fitTo(x.p,x.res);scRes.forEach((y,j)=>{const t=y.res.peaks[0];if(j!==i&&t) L.circleMarker([t.lat,t.lng],{radius:10,color:COL[j],weight:3,fillOpacity:.2}).addTo(candL).bindPopup(`Scenario ${y.s.n}: look first here`)})}
+
+/* ============ ADS: feed, poster, found ============ */
+let ADS=local.get('sl_ads3',null);
+if(!ADS){ADS={};[
+  {kind:'found',city:'mumbai',title:'Found: black wallet',desc:'Black wallet with a few cards, found on a local train at Dadar. Handed to the station desk.',place:'Dadar station',when:'Yesterday evening',sample:1},
+  {kind:'lost',city:'pune',title:'Lost: brown leather laptop bag',desc:'Brown leather bag, small tear near the zip. Has my late father\'s notebook inside. Please help.',place:'Auto from Swargate to Kothrud',when:'2 days ago',reward:2000,sample:1},
+  {kind:'found',city:'delhi',title:'Found: child\'s school bag',desc:'Blue school bag with a cartoon keychain. Found at Rajiv Chowk metro. Given to metro staff.',place:'Rajiv Chowk metro',when:'Today morning',sample:1},
+  {kind:'lost',city:'bangalore',title:'Lost: golden retriever, Bruno',desc:'Friendly, answers to Bruno, red collar. Went missing near the park.',place:'Indiranagar',when:'This morning',sample:1},
+].forEach((a,i)=>{const id='sample'+i;ADS[id]={id,created:Date.now()-(i+1)*5e6,status:'open',contactMode:'relay',...a}});local.set('sl_ads3',ADS)}
+function saveAd(a){ADS[a.id]=a;
+  if(local.set('sl_ads3',ADS)) return;
+  // phone storage is full: drop photos from the oldest posts (they stay on the cloud feed) until it fits
+  const old=Object.values(ADS).filter(x=>x.photo&&x.id!==a.id).sort((x,y)=>x.created-y.created);
+  for(const x of old){x.photo='';if(local.set('sl_ads3',ADS)){mlog('storage: phone memory full, removed photos from older posts on this phone');return}}
+  a.photo='';local.set('sl_ads3',ADS);toast('Phone memory is full, so this post was saved without its photo here.')}
+let CLOUD_ADS=[];
+async function loadCloudAds(){CLOUD_ADS=await Cloud.listAds();renderFeed()}
+const tagName={lost:'LOST',found:'FOUND',missing:'MISSING',reward:'REWARD'};
+function adCard(a){
+  const k=a.kind==='reward'?'lost':a.kind;
+  return `<article class="ad">${a.photo?`<img src="${a.photo}" alt="${esc(a.title)}">`:`<div class="noimg">${tagName[a.kind]}</div>`}
+  <div class="body"><span class="tag ${a.kind}">${tagName[a.kind]}${a.status==='resolved'?' · RESOLVED':''}</span><b>${esc(a.title)}</b><span class="small">${esc(a.desc).slice(0,160)}</span>
+  <span class="muted tiny">${esc(a.place||'')} · ${esc(cityOf(a.city).name)} · ${timeAgo(a.created)}${a.reward?` · Reward ${inr(a.reward)}`:''}${a.sample?' · sample':''}${a.approved===false?' · waiting for review':''}</span>
+  <div class="row" style="margin-top:auto;padding-top:8px"><a href="#ad-${esc(a.id)}"><button class="ghost sm" style="width:100%">Open</button></a><a href="${contactLink(a)}" target="_blank" rel="noopener"><button class="sm" style="width:100%">${k==='found'?'This is mine':'I have info'}</button></a></div></div></article>`;
+}
+function contactLink(a){const txt=`FindLost ${a.kind==='found'?'claim':'tip'} for "${a.title}" (${cityOf(a.city).name}, id ${a.id}). `;return a.contactMode==='own'&&a.contact?`https://wa.me/${a.contact.replace(/\D/g,'')}?text=${encodeURIComponent(txt)}`:`https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent(txt)}`}
+let feedKind='all';
+function allAds(){const m={...ADS};CLOUD_ADS.forEach(a=>m[a.id]=a);return Object.values(m).sort((a,b)=>b.created-a.created)}
+function renderFeed(){
+  const city=S('feedCity').value,q=S('feedQ').value.toLowerCase().trim();
+  const list=allAds().filter(a=>(feedKind==='all'||(feedKind==='lost'?['lost','reward'].includes(a.kind):a.kind===feedKind))&&(!city||a.city===city)&&(!q||(a.title+' '+a.desc+' '+a.place).toLowerCase().includes(q)));
+  S('feedList').innerHTML=list.length?list.map(adCard).join(''):'<p class="muted">Nothing here yet. Be the first to post.</p>';
+}
+S('feedTabs').addEventListener('click',e=>{if(!e.target.dataset.k) return;feedKind=e.target.dataset.k;S('feedTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===e.target));renderFeed()});
+['feedCity','feedQ'].forEach(id=>S(id).addEventListener('input',renderFeed));
+function shareKit(a){
+  const c=cityOf(a.city),url=CONFIG.SITE_URL+'#ad-'+a.id;
+  const txt=`${tagName[a.kind]}: ${a.title}\n${a.desc}\nLast seen: ${a.place||'—'}, ${c.name} (${a.when||''})${a.reward?`\nReward: ${inr(a.reward)}`:''}\nPlease share. Details and contact: ${url}`;
+  const tags=`#LostAndFound #${c.name.replace(/\W/g,'')} ${a.kind==='missing'?'#MissingPerson':''}`;
+  const x=`https://twitter.com/intent/tweet?text=${encodeURIComponent(txt.slice(0,200)+'… '+tags+(c.police?' @'+c.police:''))}`;
+  return `<div class="card"><h3>Spread the word</h3><p class="muted tiny">Each tap opens the app with the text ready. You press send.</p>
+  <div class="sharegrid">
+   <a href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-share><button class="green">WhatsApp</button></a>
+   <a href="https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(txt)}" target="_blank" rel="noopener" data-share><button class="ghost">Telegram</button></a>
+   <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}" target="_blank" rel="noopener" data-share><button class="ghost">Facebook</button></a>
+   <a href="${x}" target="_blank" rel="noopener" data-share><button class="ghost">X (Twitter)</button></a>
+  </div>
+  <p class="small" style="margin:12px 0 4px"><b>Also post in these places</b></p>
+  <ul class="small" style="margin:0;padding-left:18px">
+   <li>Your housing society and office WhatsApp groups</li>
+   <li><a href="https://www.facebook.com/search/groups/?q=${encodeURIComponent(c.name+' lost and found')}" target="_blank" rel="noopener">Facebook groups: "${esc(c.name)} lost and found"</a></li>
+   <li><a href="https://www.reddit.com/r/${c.sub}/" target="_blank" rel="noopener">Reddit r/${c.sub}</a> (check the group's rules first)</li>
+   ${c.police?`<li>On X, tag @${c.police}${a.kind==='missing'?'':' only for valuables or documents'}</li>`:''}
+   <li>For trains, tag @RPF_INDIA on X or call 139</li>
+  </ul>
+  <button class="ghost sm" data-copytxt style="margin-top:8px">Copy text</button>
+  <p class="muted tiny">Want our team to post it for you in more groups? That's part of the Deep Dive.</p></div>`;
+}
+function bindShare(el,a,txt){
+  el.querySelectorAll('[data-share]').forEach(s=>s.addEventListener('click',()=>{const c=a.caseId&&CASES[a.caseId];if(c){addXP(c,10,'shared');badge(c,'sharer');saveCase(c)}}));
+  const cp=el.querySelector('[data-copytxt]');if(cp) cp.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(`${tagName[a.kind]}: ${a.title}\n${a.desc}\n${CONFIG.SITE_URL}#ad-${a.id}`);cp.textContent='Copied'}catch(e){cp.textContent='Select and copy'}});
+}
+function renderAdOne(id){
+  const a=allAds().find(x=>x.id===id);
+  if(!a){S('adOne').innerHTML='<p>Sorry, this post was not found. It may be on another device or not reviewed yet.</p><a href="#feed">Back to the feed</a>';return}
+  S('adOne').innerHTML=`<a href="#feed">← Back to the feed</a><div class="grid2"><div>${a.photo?`<img src="${a.photo}" alt="${esc(a.title)}" style="width:100%;border-radius:14px">`:''}</div>
+  <div><span class="tag ${a.kind}">${tagName[a.kind]}</span><h1 style="margin-top:8px">${esc(a.title)}</h1><p>${esc(a.desc)}</p><p class="small"><b>Where:</b> ${esc(a.place||'—')}, ${esc(cityOf(a.city).name)}<br><b>When:</b> ${esc(a.when||'—')}${a.reward?`<br><b>Reward:</b> ${inr(a.reward)}`:''}${a.now?`<br><b>Now with:</b> ${esc(a.now)}`:''}</p>
+  ${a.kind==='missing'?'<div class="sos"><b>If you see this person, call 112 right away</b>, then message the family below.</div>':''}
+  <a href="${contactLink(a)}" target="_blank" rel="noopener"><button style="width:100%;margin-top:12px">${a.kind==='found'?'This is mine':'I have information'}</button></a>
+  <div class="warnbox">Never pay before you see the item. Meet in a public place or a police station.</div>${shareKit(a)}</div></div>`;
+  bindShare(S('adOne'),a);
+}
+/* poster */
+let adPhoto='',lastPoster=null;
+async function readPhoto(file,max=900){if(!file) return '';const img=new Image();img.src=URL.createObjectURL(file);await img.decode();const s=Math.min(1,max/Math.max(img.width,img.height));const cv=document.createElement('canvas');cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',.78)}
+S('adPhoto').addEventListener('change',async e=>{adPhoto=await readPhoto(e.target.files?.[0]);drawPoster()});
+const tpl=()=>document.querySelector('input[name=tpl]:checked').value;
+function syncTpl(){const t=tpl();S('adTitleL').textContent=t==='missing'?'Name and age':'What is lost';S('adTitle').placeholder=t==='missing'?'Riya Sharma, 8 years':'Brown leather laptop bag';S('adConsentTxt').textContent=t==='missing'?'I am family or the guardian, and I have told the police.':'I have the right to share this photo and details.';drawPoster()}
+S('tplBox').addEventListener('change',syncTpl);
+S('adContactMode').addEventListener('change',()=>{S('adContact').hidden=S('adContactMode').value!=='own'});
+function wrap(ctx,text,x,y,maxW,lh,maxLines){const words=String(text).split(/\s+/);let line='',n=0;for(const w of words){const t=line?line+' '+w:w;if(ctx.measureText(t).width>maxW&&line){ctx.fillText(line,x,y);y+=lh;line=w;if(++n>=maxLines-1){ctx.fillText(line+(words.length>1?'…':''),x,y);return y+lh}}else line=t}if(line){ctx.fillText(line,x,y);y+=lh}return y}
+async function drawPoster(a){
+  a=a||adDraft();const cv=S('posterCanvas'),x=cv.getContext('2d'),W=1080,H=1350;
+  const col={lost:'#c2410c',missing:'#b91c1c',reward:'#a16207',found:'#0f7a3d'}[a.kind];
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle=col;x.fillRect(0,0,W,190);
+  x.fillStyle='#fff';x.font='800 120px Inter, Arial, sans-serif';x.textBaseline='middle';
+  x.fillText(a.kind==='missing'?'MISSING':a.kind==='reward'?'REWARD':a.kind==='found'?'FOUND':'LOST',60,100);
+  if(a.kind==='reward'&&a.reward){x.font='800 64px Inter, Arial, sans-serif';const t=inr(a.reward);x.fillText(t,W-60-x.measureText(t).width,100)}
+  x.textBaseline='alphabetic';let y=230;
+  if(a.photo){const img=new Image();img.src=a.photo;try{await img.decode();const bw=W-120,bh=560,s=Math.max(bw/img.width,bh/img.height),sw=bw/s,sh=bh/s;x.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,60,y,bw,bh);y+=600}catch(e){}}
+  else{x.fillStyle='#f3f5f7';x.fillRect(60,y,W-120,300);x.fillStyle='#8a939e';x.font='600 40px Inter, Arial, sans-serif';x.fillText('Add a photo to help people recognise it',110,y+165);y+=340}
+  x.fillStyle='#121212';x.font='800 64px Inter, Arial, sans-serif';y=wrap(x,a.title||'Title',60,y+40,W-120,74,2);
+  x.font='400 38px Inter, Arial, sans-serif';x.fillStyle='#333';y=wrap(x,a.desc||'',60,y+10,W-120,50,a.photo?3:6);
+  x.font='600 36px Inter, Arial, sans-serif';x.fillStyle='#121212';y=wrap(x,`Last seen: ${a.place||'—'}${a.when?' · '+a.when:''} · ${cityOf(a.city).name}`,60,y+20,W-120,46,2);
+  x.fillStyle=col;x.fillRect(0,H-210,W,210);x.fillStyle='#fff';x.font='800 46px Inter, Arial, sans-serif';
+  x.fillText(a.kind==='missing'?'Seen them? Call 112, then message:':a.kind==='found'?'Is this yours? Message:':'If found, please message:',60,H-135);
+  x.font='600 40px Inter, Arial, sans-serif';x.fillText(a.contactMode==='own'&&a.contact?'WhatsApp '+a.contact:'WhatsApp +91 91564 91988 (FindLost)',60,H-75);
+  x.font='400 28px Inter, Arial, sans-serif';x.fillText('Posted on FindLost · ref '+a.id.slice(-6),60,H-28);
+  lastPoster=a;
+}
+function adDraft(){const k=tpl();return {id:lastPoster?.id&&!lastPoster.published?lastPoster.id:uid('a'),kind:k,title:S('adTitle').value.trim(),desc:S('adDesc').value.trim(),place:S('adPlace').value.trim(),when:S('adWhen').value.trim(),city:S('adCity').value,reward:+S('adReward').value||0,contactMode:S('adContactMode').value,contact:S('adContact').value.trim(),photo:adPhoto,created:Date.now(),status:'open',caseId:CUR}}
+['adTitle','adDesc','adPlace','adWhen','adCity','adReward','adContact'].forEach(id=>S(id).addEventListener('input',()=>{clearTimeout(drawPoster.t);drawPoster.t=setTimeout(()=>drawPoster(),250)}));
+S('adMake').addEventListener('click',()=>drawPoster());
+S('adFromCase').addEventListener('click',()=>{const c=curCase();if(!c){toast('Run a case on the Find tab first.');return}const p=c.p;
+  document.querySelector(`input[name=tpl][value=${p.category==='Person'?'missing':'lost'}]`).checked=true;
+  S('adTitle').value=p.category==='Person'?'':`${p.category}${p.desc?': '+p.desc.split(',')[0]:''}`;S('adDesc').value=p.desc;S('adPlace').value=c.top?.[0]?`near ${c.top[0].label}`:'';S('adWhen').value=`${p.hours} hours ago`;S('adCity').value=p.city;syncTpl()});
+S('adDownload').addEventListener('click',()=>{const a=document.createElement('a');a.href=S('posterCanvas').toDataURL('image/png');a.download='findlost-poster.png';document.body.appendChild(a);a.click();a.remove()});
+S('adShareImg').addEventListener('click',async()=>{
+  S('posterCanvas').toBlob(async blob=>{const f=new File([blob],'findlost-poster.png',{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:'FindLost poster',text:(lastPoster?.title||'')+' — please share'});const c=curCase();if(c){addXP(c,10,'shared');badge(c,'sharer');saveCase(c)}}catch(e){}}
+    else toast('Sharing images is not supported here. Use Download, then share the file.')},'image/png')});
+S('adPublish').addEventListener('click',async()=>{
+  const a=adDraft();if(!a.title){toast('Please add a title first.');return}if(!S('adConsent').checked){toast('Please tick the consent box.');return}
+  await drawPoster(a);a.published=1;
+  const okCloud=await Cloud.addAd(a);if(okCloud) a.approved=false;
+  saveAd(a);const c=curCase();if(c){addXP(c,20,'poster posted');badge(c,'poster');c.timeline.push({t:Date.now(),who:'You',msg:'Poster posted: '+a.title});saveCase(c)}
+  S('adOut').innerHTML=`<div class="hope" style="margin-top:10px"><p>${okCloud?'Posted. Our team reviews it within a few hours, then it goes live for everyone.':'Posted on this phone\'s feed. Log in to publish it for everyone, or send it to our team.'}</p></div>${okCloud?'':`<a href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent('Please publish my FindLost poster: '+a.title+' — '+a.desc+' — '+a.place+', '+cityOf(a.city).name)}" target="_blank" rel="noopener"><button class="ghost" style="width:100%;margin-top:8px">Send to FindLost team</button></a>`}${shareKit(a)}`;
+  bindShare(S('adOut'),a);lastPoster=null;
+});
+/* found */
+let fdPhoto='';S('fdPhoto').addEventListener('change',async e=>{fdPhoto=await readPhoto(e.target.files?.[0])});
+const toks=s=>new Set((s||'').toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2));
+function sim(a,b){const A=toks(a),B=toks(b);let n=0;A.forEach(w=>B.has(w)&&n++);return A.size&&B.size?n/Math.sqrt(A.size*B.size):0}
+S('fdBtn').addEventListener('click',async()=>{
+  const a={id:uid('f'),kind:'found',title:'Found: '+S('fdCat').value.toLowerCase()+(S('fdDesc').value?' — '+S('fdDesc').value.split(',')[0]:''),desc:S('fdDesc').value.trim(),place:S('fdPlace').value.trim(),when:S('fdWhen').value.trim(),now:S('fdNow').value,city:S('fdCity').value,photo:fdPhoto,created:Date.now(),status:'open',contactMode:'relay',finder:S('fdContact').value.trim(),cat:S('fdCat').value};
+  if(!a.desc&&!a.photo){S('fdOut').innerHTML='<p class="small" style="color:var(--bad)">Please add a description or a photo.</p>';return}
+  const okCloud=await Cloud.addAd(a);if(okCloud) a.approved=false;saveAd(a);
+  const matches=allAds().filter(x=>['lost','reward'].includes(x.kind)&&x.city===a.city&&x.status!=='resolved').map(x=>({x,s:sim(a.desc+' '+a.cat,x.title+' '+x.desc)+(x.title.toLowerCase().includes(a.cat.toLowerCase())?.3:0)})).filter(m=>m.s>=.3).sort((p,q)=>q.s-p.s).slice(0,3);
+  mlog(`found-report: "${a.title}" in ${cityOf(a.city).name}; text match vs ${allAds().filter(x=>x.kind!=='found').length} lost ads → ${matches.length} possible`);
+  S('fdOut').innerHTML=`<div class="hope" style="margin-top:10px;background:#e8f5ec"><p><b>Thank you. You may have just made someone's day.</b> ${okCloud?'Our team reviews it, then it goes live.':'It is on this phone\'s feed. Please also send it to our team so we can publish it.'}</p></div>
+   ${okCloud?'':`<a href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent('FindLost FOUND item: '+a.title+' — '+a.desc+' — at '+a.place+', '+cityOf(a.city).name+'. Now: '+a.now)}" target="_blank" rel="noopener"><button class="ghost" style="width:100%;margin-top:8px">Send to FindLost team</button></a>`}
+   ${matches.length?`<h3 style="margin-top:14px">These lost ads might match</h3>${matches.map(m=>`<div class="card" style="padding:10px"><b>${esc(m.x.title)}</b><div class="muted tiny">${esc(m.x.place||'')} · ${timeAgo(m.x.created)}</div><a href="#ad-${esc(m.x.id)}">Open</a></div>`).join('')}`:''}`;
+});
+
+/* ============ AGENTS / PLANS ============ */
+const SAMPLE_AGENTS=[{name:'Prakash D.',city:'mumbai',areas:'CSMT, Dadar, Lower Parel',lang:'Marathi, Hindi',cases:22},{name:'Ayesha M.',city:'mumbai',areas:'Andheri, Bandra, Airport T2',lang:'Hindi, English',cases:17},{name:'Vikas R.',city:'delhi',areas:'Connaught Place, NDLS, Kashmere Gate',lang:'Hindi, Punjabi',cases:19},{name:'Neha S.',city:'delhi',areas:'Airport T3, Aerocity, Dwarka',lang:'Hindi, English',cases:12},{name:'Lakshmi N.',city:'bangalore',areas:'Majestic, MG Road, Indiranagar',lang:'Kannada, Tamil, English',cases:8},{name:'Arjun B.',city:'kolkata',areas:'Howrah, Sealdah, Esplanade',lang:'Bengali, Hindi',cases:10},{name:'Karthik V.',city:'chennai',areas:'Central, Koyambedu, T Nagar',lang:'Tamil, English',cases:9},{name:'Salman H.',city:'hyderabad',areas:'Secunderabad, Ameerpet, MGBS',lang:'Telugu, Urdu, Hindi',cases:7},{name:'Rohit P.',city:'pune',areas:'Pune Jn, Swargate, Hadapsar',lang:'Marathi, Hindi',cases:14}];
+function renderAgents(){const k=S('city').value;S('agCityName').textContent=cityOf(k).name;S('agCity').value=k;const list=SAMPLE_AGENTS.filter(a=>a.city===k);S('agList').innerHTML=list.length?`<table class="stack"><thead><tr><th>Agent</th><th>Covers</th><th>Cases</th></tr></thead><tbody>${list.map(a=>`<tr><td><b>${esc(a.name)}</b><div class="muted tiny">${esc(a.lang)}</div></td><td>${esc(a.areas)}</td><td>${a.cases}</td></tr>`).join('')}</tbody></table>`:'<p class="muted small">No agents here yet. Your request goes to the FindLost team.</p>'}
+function caseText(){const c=curCase(),p=c?.p||readInputs();return {p,txt:`Case ${c?.id||'(not saved)'}\nItem: ${p.category} — ${p.desc||'no description'}\nValue: ${inr(p.declared)}\nCity: ${cityOf(p.city).name}\nWhere: ${CH[p.chan].label}\nLast seen: ${p.base.lat.toFixed(5)}, ${p.base.lng.toFixed(5)}\nHours ago: ${p.hours}\nTop spots: ${(c?.top||[]).map(t=>`#${t.rank} ${t.label}`).join('; ')||'not run'}\nAlready checked: ${(c?.checks||[]).map(x=>x.label).join('; ')||'none'}`}}
+function refreshRequest(){const {p}=caseText();const f=finderFee(p.declared,S('rqCustom').value);S('rqFee').textContent=inr(f.fee);S('rqWhy').textContent=f.why}
+S('rqCustom').addEventListener('input',refreshRequest);
+function outBlock(el,txt){const wa=`https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent(txt)}`;el.innerHTML=`<div class="msg">${esc(txt)}</div><div class="row" style="margin-top:8px"><a href="${wa}" target="_blank" rel="noopener"><button style="width:100%">Send on WhatsApp</button></a><button class="ghost" data-copy>Copy</button></div><div class="muted tiny">Or email ${esc(EMAIL)}. Nothing is sent until you press send.</div>`;el.querySelector('[data-copy]').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(txt);e.target.textContent='Copied'}catch(err){e.target.textContent='Select and copy'}})}
+S('rqBtn').addEventListener('click',()=>{const o=S('rqOut');if(!S('rqName').value.trim()||!S('rqPhone').value.trim()){o.innerHTML='<p class="small" style="color:var(--bad)">Please add your name and phone.</p>';return}if(!S('rqAgree').checked){o.innerHTML='<p class="small" style="color:var(--bad)">Please tick the fee agreement.</p>';return}const {p,txt}=caseText();outBlock(o,`SEARCH AGENT REQUEST\nName: ${S('rqName').value.trim()}\nPhone: ${S('rqPhone').value.trim()}\nFinder's fee on recovery: ${inr(finderFee(p.declared,S('rqCustom').value).fee)}\n\n${txt}`)});
+S('agBtn').addEventListener('click',()=>{const o=S('agOut'),n=S('agName').value.trim(),ph=S('agPhone').value.trim();if(!n||!ph||!S('agOk').checked){o.innerHTML='<p class="small" style="color:var(--bad)">Name, phone and the verification tick are needed.</p>';return}outBlock(o,`AGENT APPLICATION\nName: ${n}\nPhone: ${ph}\nCity: ${cityOf(S('agCity').value).name}\nAreas: ${S('agAreas').value.trim()}\nAbout: ${S('agBio').value.trim()}`)});
+function calc(){const v=+S('fcVal').value||0,f=finderFee(v,S('fcCustom').value),sh=clamp01((+S('fcShare').value||0)/100);S('fcFee').textContent=inr(f.fee);S('fcAgent').textContent=inr(f.fee*sh);S('fcUs').textContent=inr(f.fee*(1-sh));S('fcWhy').textContent=f.why}
+['fcVal','fcCustom','fcShare'].forEach(id=>S(id).addEventListener('input',calc));calc();
+S('feeLadder').innerHTML=[10000,25000,50000,100000,200000,500000].map(v=>{const f=finderFee(v,0).fee;return `<div class="feebar"><span>${inr(v)}</span><div class="bar"><i style="width:${f/5000*100}%"></i></div><b>${inr(f)}</b></div>`}).join('');
+S('ddBtn').addEventListener('click',()=>{const c=curCase();if(c){c.ddRequested=Date.now();c.timeline.push({t:Date.now(),who:'You',msg:'Asked for a Deep Dive'});saveCase(c)}outBlock(S('ddOut'),`DEEP DIVE REQUEST (₹199 / year)\nAccount: ${Cloud.user?.email||'not logged in'}\n\n${caseText().txt}`)});
+
+/* ============ TEAM CONSOLE (Deep Dive) ============ */
+async function renderTeam(){
+  if(!Cloud.isAdmin()){S('teamBody').hidden=true;S('teamGate').innerHTML=`<div class="card"><p class="small">The team console opens for FindLost team members after login.</p>${Cloud.on()?'<button id="tgLogin">Log in</button>':'<p class="muted tiny">Login is not set up yet (see the setup guide). To try the console with cases on this device, turn on demo mode.</p><button class="ghost" id="tgDemo">Turn on demo mode</button>'}</div>`;
+    S('teamGate').querySelector('#tgLogin')?.addEventListener('click',openAcct);S('teamGate').querySelector('#tgDemo')?.addEventListener('click',()=>{local.set('sl_teamdemo',true);afterAuth();renderTeam()});return}
+  S('teamGate').innerHTML='';S('teamBody').hidden=false;
+  const remote=await Cloud.listCases();const all={...CASES};remote.forEach(c=>all[c.id]=c);TEAM_CASES=all;
+  const list=Object.values(all).sort((a,b)=>(b.plan==='deepdive')-(a.plan==='deepdive')||b.updated-a.updated);
+  S('teamCase').innerHTML=list.map(c=>`<option value="${c.id}">${c.plan==='deepdive'?'★ ':''}${esc(c.p.category)} · ${esc(cityOf(c.p.city).name)} · ${timeAgo(c.updated)}</option>`).join('')||'<option>No cases yet</option>';
+  if(list.length) teamOpen(S('teamCase').value);
+  renderModeration();
+}
+let TEAM_CASES={};
+S('teamCase').addEventListener('change',()=>teamOpen(S('teamCase').value));
+async function teamOpen(id){
+  const c=TEAM_CASES[id];if(!c) return;mlog(`──────── team: open case ${id} ────────`);
+  const ctx=await context(c.p);let ps=await simulate(c.p,ctx);ps=applyExpert(ps,c.expert);for(const k of c.checks) ps=applyCheck(ps,k);
+  const res=rank(c.p,ctx,ps);TLIVE={c,ctx,ps,res};draw(ps,ctx,res,c.checks);fitTo(c.p,res);renderTeamCase();
+}
+function renderTeamCase(){
+  const {c,res}=TLIVE;
+  S('teamCaseBox').innerHTML=`<div class="card"><b>${esc(c.p.category)}</b> — ${esc(c.p.desc||'')}<div class="muted tiny">${esc(CH[c.p.chan].label)} · ${c.p.hours} h · value ${inr(c.p.declared)} · coverage ${Math.round(coverage(c)*100)}% · ${c.checks.length} checks</div>
+   <div class="row" style="margin-top:8px"><button class="sm ${c.plan==='deepdive'?'ghost':''}" id="tmDD">${c.plan==='deepdive'?'Deep Dive active':'Activate Deep Dive (payment received)'}</button></div></div>
+  <h3 style="margin-top:14px">Expert judgement (Mattson consensus)</h3><p class="muted tiny" style="margin:2px 0 0">Weight each spot: 1 = neutral, 3 = very likely, 0.3 = unlikely. The team and agent weights are averaged and multiplied into the map.</p>
+  ${res.peaks.slice(0,6).map((x,i)=>{const e=(c.expert||[]).find(y=>hav(y.lat,y.lng,x.lat,x.lng)<.15)||{wt:1,wa:1};return `<div class="cand"><b>#${x.rank} ${esc(x.label)}</b> <span class="muted tiny">${(x.share*100).toFixed(1)}%</span>
+   <div class="row"><div><label class="tiny">Team weight <span id="wtv${i}">${e.wt}</span></label><input type="range" min="0.3" max="3" step="0.1" value="${e.wt}" data-wt="${i}"></div><div><label class="tiny">Agent weight <span id="wav${i}">${e.wa}</span></label><input type="range" min="0.3" max="3" step="0.1" value="${e.wa}" data-wa="${i}"></div></div></div>`}).join('')}
+  <button id="tmApply" style="margin-top:8px">Apply expert weights</button>
+  <h3 style="margin-top:16px">Field report</h3>
+  <div class="row"><div><label for="frSpot">Spot</label><select id="frSpot">${res.peaks.map((x,i)=>`<option value="${i}">#${x.rank} ${esc(x.label)}</option>`).join('')}</select></div><div><label for="frPod">How well searched</label><select id="frPod"><option value="0.5">Quick look (POD 0.5)</option><option value="0.7">Normal (POD 0.7)</option><option value="0.9">Thorough, with staff (POD 0.9)</option></select></div></div>
+  <label for="frNote">Note for the owner</label><input id="frNote" placeholder="Checked with the station master. Not logged yet. Will recheck tomorrow."/>
+  <button id="tmReport" style="margin-top:8px">Add field report</button>
+  <h3 style="margin-top:16px">Timeline</h3><div class="tl">${c.timeline.slice(-12).reverse().map(t=>`<div><b>${esc(t.who)}</b> <span class="muted tiny">${timeAgo(t.t)}</span><br>${esc(t.msg)}</div>`).join('')}</div>
+  <div id="modBox"></div>`;
+  S('teamCaseBox').querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',()=>{const i=r.dataset.wt??r.dataset.wa;S((r.dataset.wt!==undefined?'wtv':'wav')+i).textContent=r.value}));
+  S('tmApply').addEventListener('click',teamApply);S('tmReport').addEventListener('click',teamReport);
+  S('tmDD').addEventListener('click',()=>{c.plan='deepdive';c.timeline.push({t:Date.now(),who:'FindLost team',msg:'Deep Dive started. An analyst is now on your case.'});teamSave(c);renderTeamCase()});
+  renderModeration();
+}
+function teamSave(c){c.updated=Date.now();TEAM_CASES[c.id]=c;if(CASES[c.id]){CASES[c.id]=c;local.set('sl_cases3',CASES)}Cloud.saveCase(c)}
+function teamApply(){
+  const {c,res,ctx}=TLIVE;c.expert=c.expert||[];
+  res.peaks.slice(0,6).forEach((x,i)=>{const wt=+S('teamCaseBox').querySelector(`[data-wt="${i}"]`).value,wa=+S('teamCaseBox').querySelector(`[data-wa="${i}"]`).value;c.expert=c.expert.filter(y=>hav(y.lat,y.lng,x.lat,x.lng)>=.15);if(wt!==1||wa!==1) c.expert.push({lat:x.lat,lng:x.lng,label:x.label,wt,wa})});
+  TLIVE.ps=applyExpert(TLIVE.ps,c.expert.filter(e=>!e.applied));c.expert.forEach(e=>e.applied=1);
+  TLIVE.res=rank(c.p,ctx,TLIVE.ps);c.timeline.push({t:Date.now(),who:'FindLost analyst',msg:'Added expert judgement to the map. Spots re-ranked.'});teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Expert weights applied');
+}
+function teamReport(){
+  const {c,res,ctx}=TLIVE,x=res.peaks[+S('frSpot').value],pod=+S('frPod').value,note=S('frNote').value.trim();
+  const chk={lat:x.lat,lng:x.lng,r:.25,pod,label:x.label,t:Date.now(),by:'Agent'};TLIVE.ps=applyCheck(TLIVE.ps,chk);c.checks.push(chk);
+  c.timeline.push({t:Date.now(),who:'FindLost agent',msg:`Searched ${x.label} — not found.${note?' '+note:''}`});TLIVE.res=rank(c.p,ctx,TLIVE.ps);teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Field report added');
+}
+async function renderModeration(){
+  const box=S('modBox');if(!box) return;
+  const pending=allAds().filter(a=>a.approved===false||(!a.sample&&a.posted===undefined));
+  box.innerHTML=`<h3 style="margin-top:18px">Posters to review and post</h3>${pending.length?pending.slice(0,10).map(a=>`<div class="card" style="padding:10px"><span class="tag ${a.kind}">${tagName[a.kind]}</span> <b>${esc(a.title)}</b><div class="muted tiny">${esc(cityOf(a.city).name)} · ${timeAgo(a.created)}${a.finder?' · finder '+esc(a.finder):''}</div>
+   <div class="row" style="margin-top:6px"><button class="sm green" data-appr="${a.id}">Approve</button><a href="#ad-${esc(a.id)}"><button class="ghost sm" style="width:100%">Open and share</button></a></div>
+   <div class="small" style="margin-top:6px">${['Society groups','Facebook groups','Reddit','X with police tag','RPF (trains)'].map((g,i)=>`<label style="display:inline-flex;gap:4px;margin:4px 10px 0 0;font-weight:400"><input type="checkbox" data-posted="${a.id}|${i}" ${a.postedTo?.[i]?'checked':''}> ${g}</label>`).join('')}</div></div>`).join(''):'<p class="muted small">Nothing waiting.</p>'}`;
+  box.querySelectorAll('[data-appr]').forEach(b=>b.addEventListener('click',async()=>{const a=allAds().find(x=>x.id===b.dataset.appr);a.approved=true;saveAd(a);await Cloud.updateAd(a,{approved:true});toast('Approved');renderModeration()}));
+  box.querySelectorAll('[data-posted]').forEach(cb=>cb.addEventListener('change',()=>{const [id,i]=cb.dataset.posted.split('|');const a=allAds().find(x=>x.id===id);a.postedTo=a.postedTo||{};a.postedTo[i]=cb.checked;saveAd(a);Cloud.updateAd(a)}));
+}
+
+/* ============ ACCOUNT ============ */
+function openAcct(){renderAcct();S('acctModal').classList.add('on')}
+S('acctBtn').addEventListener('click',openAcct);
+function renderAcct(){
+  const b=S('acctBody');
+  if(Cloud.user){b.innerHTML=`<p class="small">Logged in as <b>${esc(Cloud.user.email)}</b>. Your cases and posters are saved to your account and open on any device.</p><button class="ghost" id="acOut">Log out</button>`;b.querySelector('#acOut').addEventListener('click',async()=>{await Cloud.signOut();renderAcct()});return}
+  b.innerHTML=Cloud.on()?`<p class="small">Log in with your email. We send you a 6-digit code. No password needed. Your search history and posters stay safe on any device.</p>
+    <label for="acEmail">Email</label><input id="acEmail" type="email" autocomplete="email" placeholder="you@example.com"/>
+    <button id="acSend" style="margin-top:10px;width:100%">Send me a code</button>
+    <div id="acStep2" hidden><label for="acCode">6-digit code from the email</label><input id="acCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"/><button id="acVerify" style="margin-top:10px;width:100%">Log in</button><p class="muted tiny">You can also just tap the link in the email.</p></div><p class="small" id="acMsg"></p>`
+   :`<p class="small">Your progress is saved on this phone right now. Online login will switch on once FindLost connects its database.</p>`;
+  b.innerHTML+=`<hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><b class="small">Move your progress without logging in</b><p class="muted tiny">Copy your progress code and paste it on another phone.</p><div class="row"><button class="ghost sm" id="acExport">Copy progress code</button><button class="ghost sm" id="acImportBtn">Paste a code</button></div><textarea id="acImport" hidden placeholder="Paste your progress code here"></textarea>`;
+  b.querySelector('#acSend')?.addEventListener('click',async()=>{const em=S('acEmail').value.trim();if(!/\S+@\S+\.\S+/.test(em)){S('acMsg').textContent='Please enter a valid email.';return}const {error}=await Cloud.sendCode(em);S('acMsg').textContent=error?'Could not send: '+error.message:'Code sent. Check your inbox (and spam).';if(!error) S('acStep2').hidden=false});
+  b.querySelector('#acVerify')?.addEventListener('click',async()=>{const {error}=await Cloud.verify(S('acEmail').value.trim(),S('acCode').value.trim());S('acMsg').textContent=error?'That code did not work: '+error.message:'Logged in.';if(!error) setTimeout(()=>S('acctModal').classList.remove('on'),800)});
+  b.querySelector('#acExport').addEventListener('click',async e=>{const code=btoa(unescape(encodeURIComponent(JSON.stringify({cases:CASES,cur:CUR}))));try{await navigator.clipboard.writeText(code);e.target.textContent='Copied'}catch(err){S('acImport').hidden=false;S('acImport').value=code;e.target.textContent='Select and copy below'}});
+  b.querySelector('#acImportBtn').addEventListener('click',()=>{const t=S('acImport');if(t.hidden){t.hidden=false;t.focus();return}try{const d=JSON.parse(decodeURIComponent(escape(atob(t.value.trim()))));CASES={...CASES,...d.cases};local.set('sl_cases3',CASES);CUR=d.cur;local.set('sl_cur3',CUR);renderResume();toast('Progress restored');S('acctModal').classList.remove('on')}catch(err){toast('That code did not work.')}});
+}
+async function afterAuth(){
+  S('acctBtn').textContent=Cloud.user?'My account':'Save my progress';
+  const admin=Cloud.isAdmin();S('teamLink').hidden=!admin;S('teamLink2').hidden=!admin;
+  if(Cloud.user){const remote=await Cloud.listCases();remote.filter(c=>c.ownerId===Cloud.user.id).forEach(c=>{if(!CASES[c.id]||CASES[c.id].updated<c.updated) CASES[c.id]=c});Object.values(CASES).forEach(c=>{if(!remote.find(r=>r.id===c.id)) Cloud.saveCase(c)});local.set('sl_cases3',CASES);renderResume();loadCloudAds()}
+}
+
+/* ============ FEEDS TABLE ============ */
+S('feeds').querySelector('tbody').innerHTML=[['OpenStreetMap (Overpass)','Police stations, lost-property desks, stations, terminals, malls, temples, hospitals','Live, free'],['OSRM','Road directions that steer the simulated paths','Live, free'],['Open-Meteo','Rain at the place and time of loss','Live, free'],['Geoapify','Place search and map tiles','Live, free tier'],['Phone GPS','"Use my location"','On your device'],['Supabase','Login by email code, saved cases, public feed','Free tier, when set up'],['Sanchar Saathi, RailMadad, Delhi Police, Track the Missing Child','Official reports (no public API; we guide you there)','Guided']].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td><span class="chip">${r[2]}</span></td></tr>`).join('');
+
+/* ============ VIEWS ============ */
+const VIEWS=['find','whatif','team','feed','post','found','agents','plans','about','more'];
+function show(){
+  let v=location.hash.slice(1)||'find';const adId=v.startsWith('ad-')?v.slice(3):null;if(adId) v='ad';if(!VIEWS.includes(v)&&v!=='ad') v='find';
+  document.querySelectorAll('#topnav a,#botnav a').forEach(a=>a.classList.toggle('on',a.dataset.v===v||(v==='whatif'&&a.dataset.v==='more'&&innerWidth<=980)));
+  const w=['find','whatif','team'].includes(v);S('work').style.display=w?'':'none';
+  ['find','whatif','team'].forEach(k=>S('v-'+k).hidden=v!==k);
+  ['feed','ad','post','found','agents','plans','about','more'].forEach(k=>S('v-'+k).hidden=v!==k);
+  if(w) setTimeout(()=>map.invalidateSize(),60);
+  if(v==='whatif') renderSc();if(v==='team') renderTeam();if(v==='feed') renderFeed();if(v==='ad') renderAdOne(adId);if(v==='post') drawPoster();if(v==='agents'){renderAgents();refreshRequest()}
+  scrollTo(0,0);
+}
+addEventListener('hashchange',show);
+new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document.body,{childList:true,subtree:true});
+
+/* ============ START ============ */
+if(innerWidth<=980) S('logbox').open=false;
+Cloud.init();rebuildLearn();buildAC();renderSOS();renderResume();afterAuth();
+Cloud.stats().then(r=>{if(r.length){rebuildLearn(r);mlog(`learn: loaded outcome stats for ${r.length} item/place groups`)}});
+if(curCase()) fillInputs(curCase().p); else {const c=cityOf(startCity);setBase(c.c[0],c.c[1],c.name+' centre')}
+if(Cloud.on()) loadCloudAds();
+show();
+}
+</script>
+</body>
+</html>
