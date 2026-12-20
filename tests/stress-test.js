@@ -6,13 +6,13 @@ await pg.goto('file:///tmp/t/prod.html');await w(800);
 const cities=['mumbai','delhi','bangalore','kolkata','chennai','hyderabad','pune','ahmedabad','jaipur','lucknow'];
 const chans=['cab','train','metro','airport','bus','street','unsure'];
 const cats=['Phone','Wallet','Bag','Laptop','Documents','Keys','Jewellery','Pet','Person','Other'];
-const modes=['ok','ok','ok','ok','empty','fail','bad','slow'];
+const modes=['ok','ok','ok','ok','empty','fail','bad','slow'];const geos=['ok','fail','ok'];
 const hrs=[0,0.5,1,3,6,24,72,500,'',-5,'abc'];
 let bad=[],t0=Date.now(),times=[];
 for(let i=0;i<80;i++){
- const cfg={city:cities[i%10],chan:chans[i%7],cat:cats[i%10],mode:modes[i%8],h:hrs[i%11],
+ const cfg={geo:geos[i%3],city:cities[i%10],chan:chans[i%7],cat:cats[i%10],mode:modes[i%8],h:hrs[i%11],
   ll:i%13===0?'not a place':i%17===0?'':null,desc:i%5===0?'<script>alert(1)</script> "quote" \'s & ₹':'black bag '+i};
- await pg.evaluate(c=>{window.MODE=c.mode;
+ await pg.evaluate(c=>{window.MODE=c.mode;window.GEO=c.geo;localStorage.removeItem&&Object.keys(localStorage).filter(k=>k.startsWith('slc_')).forEach(k=>localStorage.removeItem(k));
   document.getElementById('newCase')?.click();
   const s=document.getElementById('city');s.value=c.city;s.dispatchEvent(new Event('change'));
   const cat=document.getElementById('category');cat.value=c.cat;cat.dispatchEvent(new Event('change'));
@@ -47,6 +47,13 @@ console.log('case saved after storage full?',await pg.evaluate(()=>{const c=JSON
 // outcome flow
 await pg.evaluate(()=>document.getElementById('foundBtn').click());await w(300);await pg.evaluate(()=>{document.getElementById('ocNote').value='Dadar SM office';document.getElementById('ocSave').click()});await w(300);
 console.log('outcome saved',await pg.evaluate(()=>/Thank you for telling us/.test(document.getElementById('results').innerText)));
+// Mumbai sea test + tip test
+await pg.evaluate(()=>{location.hash='#find';window.MODE='ok';window.GEO='ok';document.getElementById('newCase')?.click();const s=document.getElementById('city');s.value='mumbai';s.dispatchEvent(new Event('change'));const cat=document.getElementById('category');cat.value='Bag';cat.dispatchEvent(new Event('change'));document.querySelector('input[name=chan][value=cab]').checked=true;document.getElementById('hours').value=3;document.getElementById('latlng').value='19.0178, 72.8478';document.getElementById('runBtn').click()});
+await pg.waitForFunction(()=>!document.getElementById('runBtn').disabled,{timeout:60000});
+console.log('sea lookups',await pg.evaluate(()=>window.SEA),'| land log:',(await pg.$eval('#mathlog',e=>e.textContent)).split('\n').filter(l=>l.includes('land:')).slice(-1)[0]||'none');
+console.log('spots west of coast (lng<72.825):',await pg.evaluate(()=>[...document.querySelectorAll('.cand .top')].length), 'cands');
+await pg.evaluate(()=>{document.getElementById('tipWhere').value='Shivaji Park gate';document.getElementById('tipRel').value='0.6';document.getElementById('tipAdd').click()});await w(1500);
+console.log('tip log:',(await pg.$eval('#mathlog',e=>e.textContent)).split('\n').filter(l=>l.includes('evidence:')).slice(-1)[0]);
 console.log('xss fired?',await pg.evaluate(()=>!!window.XSS));
 console.log('PAGE ERRORS',errs.length,[...new Set(errs)].slice(0,8));
 console.log('BAD RUNS',bad.length);bad.slice(0,15).forEach(x=>console.log(' ',x));

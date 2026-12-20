@@ -531,6 +531,8 @@ const Cloud={db:null,user:null,
   async addAd(a){if(!this.db||!this.user) return false;const {error}=await this.db.from('ads').insert({id:a.id,data:a});if(error){console.warn(error);return false}return true},
   async updateAd(a,extra={}){if(!this.db||!this.user) return;await this.db.from('ads').update({data:a,...extra}).eq('id',a.id)},
   async stats(){if(!this.db) return [];const {data,error}=await this.db.from('outcome_stats').select('*');if(error){console.warn(error);return []}return data||[]},
+  async addTip(t){if(!this.db) return false;const {error}=await this.db.from('tips').insert({id:t.id,ad_id:t.adId,data:t});if(error){console.warn(error);return false}return true},
+  async listTips(adIds){if(!this.db||!this.user||!adIds.length) return [];const {data,error}=await this.db.from('tips').select('id,ad_id,data').in('ad_id',adIds);if(error){console.warn(error);return []}return data.map(r=>r.data)},
   async listAds(){if(!this.db) return [];const {data,error}=await this.db.from('ads').select('id,data,approved,created_at').order('created_at',{ascending:false}).limit(300);if(error){console.warn(error);return []}return data.map(r=>({...r.data,approved:r.approved}))},
 };
 
@@ -677,11 +679,34 @@ function crowd(t,h){t=(t||'').toLowerCase();
   return .4}
 
 /* ============ LIVE DATA ============ */
-const OVERPASS='https://overpass-api.de/api/interpreter?data=';
+const OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const CACHE_MS=7*864e5;
+function cGet(k){const v=local.get('slc_'+k,null);return v&&Date.now()-v.t<CACHE_MS?v.d:null}
+function cSet(k,d){if(local.set('slc_'+k,{t:Date.now(),d})) return;try{Object.keys(localStorage).filter(x=>x.startsWith('slc_')).forEach(x=>localStorage.removeItem(x))}catch(e){}local.set('slc_'+k,{t:Date.now(),d})}
 function parseOSM(d,fb){const out=[],seen=new Set();for(const el of d.elements||[]){const t=el.tags||{};const lat=el.lat??el.center?.lat,lng=el.lon??el.center?.lon;if(!lat||!lng) continue;const type=t.amenity||t.aeroway||t.railway||t.shop||t.leisure||'place';const name=t['name:en']||t.name||fb;const k=(name+'|'+type+'|'+lat.toFixed(3)).toLowerCase();if(seen.has(k)) continue;seen.add(k);out.push({name,type,lat,lng,phone:t.phone||t['contact:phone']||''})}return out}
-async function overpass(q){try{return await (await fetchT(OVERPASS+encodeURIComponent(q),25000)).json()}catch(e){return await (await fetchT('https://overpass.kumi.systems/api/interpreter?data='+encodeURIComponent(q),25000)).json()}}
-async function fetchDesks(b,km){const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;try{return parseOSM(await overpass(`[out:json][timeout:25];(nwr${A}["amenity"~"^(police|lost_property|information|bus_station)$"];nwr${A}["railway"~"^(station|halt)$"];nwr${A}["aeroway"="terminal"];);out center 400;`),'Service desk')}catch(e){mlog('! desks feed failed — continuing without them');return []}}
-async function fetchPlaces(b,km){const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;try{return parseOSM(await overpass(`[out:json][timeout:25];(nwr${A}["amenity"~"^(hospital|clinic|place_of_worship|taxi|restaurant|cafe|fast_food|police)$"]["name"];nwr${A}["shop"~"^(mall|supermarket|department_store)$"];nwr${A}["railway"~"^(station|halt)$"];nwr${A}["leisure"="park"]["name"];);out center 2500;`),'(unnamed)')}catch(e){mlog('! places feed failed — ranking uses movement only');return []}}
+// try the volunteer servers one after another, 3.5 s apart, and take the first good answer
+function overpass(q){return new Promise((res,rej)=>{let left=OVP.length,done=false;
+  OVP.forEach((u,i)=>setTimeout(()=>{if(done){left--;return}fetchT(u+'?data='+encodeURIComponent(q),20000).then(r=>r.json()).then(j=>{if(!j||!Array.isArray(j.elements)) throw 0;if(!done){done=true;res(j)}}).catch(()=>{if(--left<=0&&!done) rej(new Error('all OpenStreetMap servers busy'))})},i*3500))})}
+function geoType(c){const has=x=>c.some(k=>k.startsWith(x));return c.includes('service.police')?'police':has('public_transport.train')||has('public_transport.subway')?'station':has('public_transport.bus')?'bus_station':has('airport')?'terminal':has('commercial.shopping_mall')?'mall':has('healthcare.hospital')?'hospital':has('religion')?'place_of_worship':has('catering.cafe')?'cafe':has('catering')?'restaurant':has('leisure.park')?'park':'place'}
+async function geoPlaces(b,km,cats){const u=`https://api.geoapify.com/v2/places?categories=${cats}&filter=circle:${b.lng},${b.lat},${Math.round(km*1000)}&bias=proximity:${b.lng},${b.lat}&limit=200&apiKey=${CONFIG.GEOAPIFY_KEY}`;
+  const j=await (await fetchT(u,12000)).json();return (j.features||[]).map(f=>{const q=f.properties||{};return {name:q.name||q.address_line1||'(unnamed)',type:geoType(q.categories||[]),lat:q.lat,lng:q.lon,phone:q.contact?.phone||''}}).filter(x=>isFinite(x.lat))}
+function dedupe(a){const out=[];for(const x of a){if(!out.some(y=>y.type===x.type&&hav(x.lat,x.lng,y.lat,y.lng)<.06)) out.push(x)}return out}
+// Geoapify first (fast, keyed); merge OpenStreetMap if it answers within 3 s; fall back to OpenStreetMap alone
+async function twoSources(name,geoP,ovpP){
+  const ovp=ovpP.catch(e=>{mlog(`! ${name}: OpenStreetMap servers busy`);return []});
+  let g=[];try{g=await geoP}catch(e){mlog(`! ${name}: Geoapify places unavailable`)}
+  if(g.length){const o=await Promise.race([ovp,sleep(3000).then(()=>null)]);return dedupe(g.concat(o||[]))}
+  return dedupe(await ovp)}
+async function fetchDesks(b,km){const key='d'+b.lat.toFixed(2)+b.lng.toFixed(2)+km;const c=cGet(key);if(c){mlog('feeds: desks from 7-day cache');return c}
+  const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;
+  const out=await twoSources('desks',geoPlaces(b,km,'service.police,public_transport.train,public_transport.subway,public_transport.bus,airport'),
+    overpass(`[out:json][timeout:20];(node${A}["amenity"~"^(police|lost_property|bus_station)$"];way${A}["amenity"="police"];node${A}["railway"~"^(station|halt)$"];nwr${A}["aeroway"="terminal"];);out center 300;`).then(d=>parseOSM(d,'Service desk')));
+  if(out.length) cSet(key,out);else mlog('! desks feed: nothing found or all servers busy');return out}
+async function fetchPlaces(b,km){km=Math.min(km,3);const key='p'+b.lat.toFixed(2)+b.lng.toFixed(2)+km;const c=cGet(key);if(c){mlog('feeds: places from 7-day cache');return c}
+  const R=Math.round(km*1000),A=`(around:${R},${b.lat},${b.lng})`;
+  const out=await twoSources('places',geoPlaces(b,km,'commercial.shopping_mall,healthcare.hospital,religion.place_of_worship,catering.cafe,catering.restaurant,catering.fast_food,leisure.park,public_transport.train,public_transport.subway,service.police'),
+    overpass(`[out:json][timeout:20];(node${A}["amenity"~"^(hospital|place_of_worship|restaurant|cafe|fast_food|police)$"]["name"];nwr${A}["shop"="mall"];node${A}["railway"~"^(station|halt)$"];way${A}["leisure"="park"]["name"];);out center 800;`).then(d=>parseOSM(d,'(unnamed)')));
+  if(out.length) cSet(key,out);else mlog('! places feed: nothing found or all servers busy — ranking uses movement only');return out}
 async function roadBearing(a,b){try{const j=await (await fetchT(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false&steps=true`,10000)).json();const v=j?.routes?.[0]?.legs?.[0]?.steps?.[0]?.maneuver?.bearing_after;return typeof v==='number'?v:null}catch(e){return null}}
 async function rainAt(b,hours){try{const n=Math.min(72,Math.max(1,Math.ceil(hours)+1));const j=await (await fetchT(`https://api.open-meteo.com/v1/forecast?latitude=${b.lat}&longitude=${b.lng}&hourly=precipitation&past_hours=${n}&forecast_hours=1&timezone=Asia%2FKolkata`,10000)).json();return {ok:true,mm:(j?.hourly?.precipitation||[]).reduce((a,x)=>a+(+x||0),0)}}catch(e){return {ok:false,mm:0}}}
 const CTX=new Map();
@@ -698,7 +723,7 @@ async function context(p){
 }
 
 /* ============ THE TWIN ============ */
-function resample(ps){const N=ps.length,s=ps.reduce((a,q)=>a+q.w,0)||1,out=[],u0=Math.random()/N;let acc=0,i=0;const cdf=ps.map(q=>acc+=q.w/s);for(let j=0;j<N;j++){const u=u0+j/N;while(i<N-1&&u>cdf[i]) i++;out.push({lat:ps[i].lat,lng:ps[i].lng,w:1/N,desk:ps[i].desk})}return out}
+function resample(ps,N=ps.length){s=ps.reduce((a,q)=>a+q.w,0)||1,out=[],u0=Math.random()/N;let acc=0,i=0;const cdf=ps.map(q=>acc+=q.w/s);for(let j=0;j<N;j++){const u=u0+j/N;while(i<N-1&&u>cdf[i]) i++;out.push({lat:ps[i].lat,lng:ps[i].lng,w:1/N,desk:ps[i].desk})}return out}
 const ess=ps=>{const s=ps.reduce((a,q)=>a+q.w,0)||1;return 1/ps.reduce((a,q)=>a+(q.w/s)**2,0)};
 async function simulate(p,ctx,quiet=false){
   const city=cityOf(p.city),sp=speedFor(p),cosL=Math.cos(p.base.lat*Math.PI/180);
@@ -731,17 +756,40 @@ function applyCheck(ps,c,quiet=false){
   if(!quiet) mlog(`bayes: "${c.label}" checked, POD=${c.pod}. P(here)=${(m*100).toFixed(1)}% → ${(m*(1-c.pod)/(1-m*c.pod)*100).toFixed(1)}%; every other spot × 1/(1−${(m*c.pod).toFixed(3)}) = ×${(1/(1-m*c.pod)).toFixed(3)}`);
   c.m=m;return resample(ps);
 }
+// a tip ("seen near X") is positive evidence: weight × (1 + 6·reliability) within 600 m, plus fresh particles around the tip
+function applyTip(ps,t,quiet=false){const N=ps.length,m0=massNear(ps,t.lat,t.lng,.6);
+  for(const q of ps) if(hav(q.lat,q.lng,t.lat,t.lng)<=.6) q.w*=1+6*t.rel;
+  const add=Math.round(N*.15*t.rel),cosL=Math.cos(t.lat*Math.PI/180);for(let i=0;i<add;i++) ps.push({lat:t.lat+randn()*.0025,lng:t.lng+randn()*.0025/cosL,w:1/N});
+  const out=resample(ps,N);if(!quiet) mlog(`evidence: tip "${t.label}" (reliability ${t.rel}) → P(within 600 m) ${(m0*100).toFixed(1)}% → ${(massNear(out,t.lat,t.lng,.6)*100).toFixed(1)}%`);return out}
+async function geocode(text,p){try{const c=cityOf(p.city);const j=await (await fetchT(`https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(text+', '+c.name)}&filter=countrycode:in&bias=proximity:${p.base.lng},${p.base.lat}&limit=1&apiKey=${CONFIG.GEOAPIFY_KEY}`,10000)).json();const f=j?.features?.[0];if(f) return {lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],label:f.properties?.formatted||text}}catch(e){}return null}
+async function addTipToCase(c,tip){c.tips=c.tips||[];c.tips.push(tip);c.timeline.push({t:Date.now(),who:tip.src||'Tip',msg:`Tip: ${tip.label}${tip.note?' — '+tip.note:''} (${tip.rel>=.9?'confirmed':tip.rel>=.6?'with detail':'unconfirmed'})`})}
 function applyExpert(ps,ex,quiet=false){
   for(const e of ex||[]){const mult=((+e.wt||1)+(+e.wa||1))/2;if(mult===1) continue;for(const q of ps) if(hav(q.lat,q.lng,e.lat,e.lng)<=.3) q.w*=mult;
     if(!quiet) mlog(`expert: Mattson consensus at "${e.label}": team ${e.wt}, agent ${e.wa} → mean ${mult.toFixed(2)}× prior`)}
   return (ex||[]).length?resample(ps):ps;
 }
+const SNAP=new Map();
+async function snapRoad(lat,lng){const k=lat.toFixed(4)+','+lng.toFixed(4);if(SNAP.has(k)) return SNAP.get(k);
+  let v=null;try{const j=await (await fetchT(`https://router.project-osrm.org/nearest/v1/driving/${lng},${lat}?number=1`,8000)).json();const w=j?.waypoints?.[0];if(w) v={lat:w.location[1],lng:w.location[0],d:w.distance/1000,road:w.name||''}}catch(e){}
+  SNAP.set(k,v);return v}
+// keeps spots on land: moves each spot onto the nearest road; a spot more than 600 m from any road is treated as water and dropped
+async function landCheck(res,ctx,quiet=false){
+  const snaps=await Promise.all(res.peaks.map(c=>snapRoad(c.lat,c.lng)));
+  const known=[...ctx.places,...ctx.desks];let dropped=0;const keep=[];
+  res.peaks.forEach((c,i)=>{const s=snaps[i];
+    if(s){if(s.d>.6){dropped++;return}if(s.d>.03){c.lat=s.lat;c.lng=s.lng}if(c.label.startsWith('Area near')&&s.road) c.label='Near '+s.road}
+    else if(known.length&&!known.some(k=>hav(k.lat,k.lng,c.lat,c.lng)<.8)){dropped++;return}
+    keep.push(c)});
+  if(!keep.length&&res.peaks.length) keep.push(res.peaks[0]);
+  keep.splice(8);keep.forEach((c,i)=>c.rank=i+1);res.peaks=keep;
+  if(!quiet&&dropped) mlog(`land: ${dropped} spot${dropped>1?'s':''} far from any road (sea, creek or closed land) dropped; others moved onto the nearest road`);
+  return res}
 function rank(p,ctx,ps,quiet=false){
   const cell=.0025,g=new Map();
   for(const q of ps){const k=Math.round(q.lat/cell)+','+Math.round(q.lng/cell);const e=g.get(k)||{n:0,d:0};e.n++;if(q.desk) e.d++;g.set(k,e)}
   const cells=[...g].map(([k,e])=>{const [a,b]=k.split(',').map(Number);return {lat:a*cell,lng:b*cell,n:e.n,desk:e.d/e.n}}).sort((a,b)=>b.n-a.n);
   const N=ps.length,peaks=[];
-  for(const c of cells){if(peaks.every(o=>hav(o.lat,o.lng,c.lat,c.lng)>.4)){c.share=massNear(ps,c.lat,c.lng,.25);peaks.push(c)}if(peaks.length>=8) break}
+  for(const c of cells){if(peaks.every(o=>hav(o.lat,o.lng,c.lat,c.lng)>.4)){c.share=massNear(ps,c.lat,c.lng,.25);peaks.push(c)}if(peaks.length>=12) break}
   const hr=new Date(Date.now()-p.hours*3600e3).getHours(),prefs=prefsFor(p);
   for(const c of peaks){
     const near=ctx.places.map(q=>({...q,d:hav(c.lat,c.lng,q.lat,q.lng)})).filter(q=>q.d<=p.poiRadius).map(q=>{const bm=prefs[famOf(q.type)]||1;return {...q,s:crowd(q.type,hr)*bm/(1+q.d),bm}}).sort((a,b)=>b.s-a.s);
@@ -799,10 +847,14 @@ async function runFind(resume=false){
     let c=curCase();
     if(!c||(!resume&&c.p.category!==p.category)){c={id:uid('c'),created:Date.now(),p,checks:[],todo:{},expert:[],timeline:[{t:Date.now(),who:'You',msg:'Case started'}],xp:0,badges:{},plan:'free',status:'open',missions:{}};addXP(c,10,'case started');badge(c,'first')}
     c.p=p;
+    // pull in tips that strangers sent through this case's posters
+    const myAds=allAds().filter(a=>a.caseId===c.id).map(a=>a.id);c.tipIds=c.tipIds||[];
+    for(const t of await Cloud.listTips(myAds)){if(c.tipIds.includes(t.id)) continue;c.tipIds.push(t.id);let loc=isFinite(t.lat)?t:await geocode(t.where||'',p);if(loc){await addTipToCase(c,{lat:loc.lat,lng:loc.lng,label:t.where||loc.label,rel:.3,note:t.note,t:t.t,src:'Tip from your poster'});mlog(`evidence: new tip from a poster reader — "${t.where}"`)}}
     let ps=await simulate(p,ctx);
     ps=applyExpert(ps,c.expert);
+    for(const t of c.tips||[]) ps=applyTip(ps,t);
     for(const k of c.checks) ps=applyCheck(ps,k);
-    const res=rank(p,ctx,ps);prog(1);
+    const res=await landCheck(rank(p,ctx,ps),ctx);prog(1);
     LIVE={p,ctx,ps,res,weather,cid:c.id};
     c.top=res.peaks.slice(0,3).map(x=>({rank:x.rank,label:x.label,lat:x.lat,lng:x.lng}));
     saveCase(c);
@@ -813,14 +865,23 @@ async function runFind(resume=false){
   finally{b.disabled=false;b.textContent='Show me where to look';setTimeout(()=>prog(0),1200)}
 }
 function coverage(c){let miss=1;for(const k of c.checks) miss*=1-(k.m||0)*k.pod;return 1-miss}
-function markChecked(i,pod){
+async function markChecked(i,pod){
   const c=curCase(),x=LIVE.res.peaks[i];const chk={lat:x.lat,lng:x.lng,r:.25,pod,label:x.label,t:Date.now(),by:'You'};
   LIVE.ps=applyCheck(LIVE.ps,chk);c.checks.push(chk);c.timeline.push({t:Date.now(),who:'You',msg:`Checked ${x.label} (${pod>.7?'searched well':'quick look'}) — not there`});
   addXP(c,pod>.7?25:15,'spot checked');if(c.checks.length>=2) badge(c,'scout');if(coverage(c)>=.5) badge(c,'coverage');
-  LIVE.res=rank(LIVE.p,LIVE.ctx,LIVE.ps);saveCase(c);
+  LIVE.res=await landCheck(rank(LIVE.p,LIVE.ctx,LIVE.ps),LIVE.ctx,true);saveCase(c);
   draw(LIVE.ps,LIVE.ctx,LIVE.res,c.checks);renderResults();
   const msg=hope();status(`${x.label} is now less likely. The other spots moved up. ${msg}`);
   if(c.checks.length>=4&&!c.calmShown&&c.p.category!=='Person'){c.calmShown=1;saveCase(c);setTimeout(openCalm,1500)}
+}
+async function ownerTip(gps){
+  const c=curCase(),msg=S('tipMsg'),rel=+S('tipRel').value,note=S('tipNote').value.trim(),where=S('tipWhere').value.trim();let loc=null;
+  if(gps){loc=await new Promise(r=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>r({lat:p.coords.latitude,lng:p.coords.longitude,label:where||'Seen at my location'}),()=>r(null),{timeout:10000}):r(null))}
+  else{if(!where){msg.textContent='Please type where it was seen.';return}msg.textContent='Finding that place…';loc=await geocode(where,c.p)}
+  if(!loc){msg.textContent='Could not find that place. Try a nearby landmark, or tap the map first and use "my location".';return}
+  const tip={...loc,label:where||loc.label,rel,note,t:Date.now(),src:'You'};
+  await addTipToCase(c,tip);LIVE.ps=applyTip(LIVE.ps,tip);LIVE.res=await landCheck(rank(LIVE.p,LIVE.ctx,LIVE.ps),LIVE.ctx,true);saveCase(c);
+  draw(LIVE.ps,LIVE.ctx,LIVE.res,c.checks);L.circle([tip.lat,tip.lng],{radius:600,color:'#0f7a3d',weight:2,fillOpacity:.08}).addTo(candL);renderResults();toast('Tip added. The map now leans towards '+tip.label);
 }
 function foundIt(){const c=curCase();c.status='found';c.timeline.push({t:Date.now(),who:'You',msg:c.p.category==='Person'?'They are safe':'Found it!'});addXP(c,50,'found!');saveCase(c);rebuildLearn();if(c.p.category!=='Person') confetti();renderResults();
   Object.values(local.get('sl_ads3',{})).filter(a=>a.caseId===c.id).forEach(a=>{a.status='resolved';saveAd(a)})}
@@ -854,6 +915,10 @@ function renderResults(){
   <h3 style="margin-top:18px">Do these now <span class="muted tiny">${done}/${todo.length} done</span></h3>
   <div class="card" style="margin-top:8px;padding:6px 12px">${todo.map(t=>`<div class="todo ${c.todo[t.id]?'done':''}"><input type="checkbox" data-todo="${t.id}" ${c.todo[t.id]?'checked':''} aria-label="Mark done"><div class="t"><b>${esc(t.t)}</b><div class="muted tiny">${esc(t.d)}${t.link?` <a href="${t.link}" target="_blank" rel="noopener">Open site</a>`:''}${t.id==='poster'||t.id==='photo'?' <a href="#post">Make poster</a>':''}</div></div></div>`).join('')}</div>
   ${person?placeTable(hosp,'Hospitals nearby'):''}
+<div class="card"><h3>Heard something? Add a tip</h3><p class="muted tiny" style="margin:2px 0 0">A reply in a WhatsApp group, a call, a comment on your poster: put it here and the map updates.</p>
+   <label for="tipWhere">Where was it seen</label><input id="tipWhere" placeholder="Shivaji Park gate, Dadar"/>
+   <div class="row"><div><label for="tipRel">How sure</label><select id="tipRel"><option value="0.3">Someone thinks they saw it</option><option value="0.6">Seen with a photo or clear detail</option><option value="0.9">Confirmed by police or staff</option></select></div><div><label for="tipNote">Note</label><input id="tipNote" placeholder="Seen at 6 pm near the bus stop"/></div></div>
+   <div class="row" style="margin-top:8px"><button class="sm" id="tipAdd">Add tip and update map</button><button class="ghost sm" id="tipGps">Seen right here (my location)</button></div><div class="tiny" id="tipMsg"></div></div>
   <h3 style="margin-top:18px">${person?'Places to check and alert':'Check these spots in this order'}</h3>
   <p class="muted tiny" style="margin:2px 0 0">Ordered by chance of success for each hour you spend. After you check a spot, tell us and the list updates.</p>
   ${res.peaks.map((x,i)=>`<div class="cand">
@@ -870,8 +935,9 @@ function renderResults(){
   ${!Cloud.user?`<p class="muted tiny" style="margin-top:12px">Your progress is saved on this phone. <a href="#" id="saveLink">Log in to keep it on any device.</a></p>`:''}`;
 }
 S('results').addEventListener('click',e=>{
-  const t=e.target.closest('[data-chk],[data-go],#calmBtn,#foundBtn,#saveLink,#stopBtn,#reopenBtn,#ocSave');if(!t) return;
+  const t=e.target.closest('[data-chk],[data-go],#calmBtn,#foundBtn,#saveLink,#stopBtn,#reopenBtn,#ocSave,#tipAdd,#tipGps');if(!t) return;
   if(t.id==='calmBtn') return openCalm();
+  if(t.id==='tipAdd'||t.id==='tipGps') return ownerTip(t.id==='tipGps');
   if(t.id==='foundBtn') return foundIt();
   if(t.id==='stopBtn'){const c=curCase();c.status='closed';c.timeline.push({t:Date.now(),who:'You',msg:'Stopped searching for now'});saveCase(c);rebuildLearn();return renderResults()}
   if(t.id==='reopenBtn'){const c=curCase();c.status='open';saveCase(c);rebuildLearn();return renderResults()}
@@ -897,7 +963,7 @@ S('addSc').addEventListener('click',()=>{if(scen.length<4){scen.push({n:'ABCD'[s
 let scRes=[];
 S('runSc').addEventListener('click',async()=>{const b=S('runSc');b.disabled=true;b.textContent='Comparing…';
   try{const base=readInputs();const ctx=await context(base);scRes=[];mlog('──────── what-if comparison ────────');
-    for(const s of scen){const p={...base,...s.o};p.rain=p.rainSel==='yes';const ps=await simulate(p,ctx,true);const res=rank(p,ctx,ps,true);scRes.push({s,p,ps,ctx,res});mlog(`what-if ${s.n}: ${CH[p.chan].label}, ${p.hours} h → R90=${res.r90.toFixed(2)} km, desk share ${(res.deskShare*100).toFixed(0)}%, top "${res.peaks[0]?.label||'—'}"`);await sleep(10)}
+    for(const s of scen){const p={...base,...s.o};p.rain=p.rainSel==='yes';const ps=await simulate(p,ctx,true);const res=await landCheck(rank(p,ctx,ps,true),ctx,true);scRes.push({s,p,ps,ctx,res});mlog(`what-if ${s.n}: ${CH[p.chan].label}, ${p.hours} h → R90=${res.r90.toFixed(2)} km, desk share ${(res.deskShare*100).toFixed(0)}%, top "${res.peaks[0]?.label||'—'}"`);await sleep(10)}
     const mx=Math.max(...scRes.map(x=>x.res.r90),.1);
     S('scOut').innerHTML=`<div class="card"><h3>Search area</h3>${scRes.map((x,i)=>`<div class="cmp"><span>Scenario ${x.s.n}</span><div class="bar"><i style="width:${x.res.r90/mx*100}%;background:${COL[i]}"></i></div><span>${x.res.r90.toFixed(1)} km</span></div>`).join('')}
     <div class="muted tiny" style="margin-top:12px">Chance of getting it back</div>${scRes.map((x,i)=>{const o=x.p.category==='Person'?0:odds(x.p);return `<div class="cmp"><span>Scenario ${x.s.n}</span><div class="bar"><i style="width:${o*100}%;background:${COL[i]}"></i></div><span>${Math.round(o*100)}%</span></div>`}).join('')}
@@ -973,7 +1039,20 @@ function renderAdOne(id){
   <div><span class="tag ${a.kind}">${tagName[a.kind]}</span><h1 style="margin-top:8px">${esc(a.title)}</h1><p>${esc(a.desc)}</p><p class="small"><b>Where:</b> ${esc(a.place||'—')}, ${esc(cityOf(a.city).name)}<br><b>When:</b> ${esc(a.when||'—')}${a.reward?`<br><b>Reward:</b> ${inr(a.reward)}`:''}${a.now?`<br><b>Now with:</b> ${esc(a.now)}`:''}</p>
   ${a.kind==='missing'?'<div class="sos"><b>If you see this person, call 112 right away</b>, then message the family below.</div>':''}
   <a href="${contactLink(a)}" target="_blank" rel="noopener"><button style="width:100%;margin-top:12px">${a.kind==='found'?'This is mine':'I have information'}</button></a>
+  <div class="card"><h3>${a.kind==='found'?'Is this yours?':'Seen it? Send a tip'}</h3>${a.kind==='found'?'<p class="small">Tap "This is mine" above and describe the hidden detail.</p>':`
+   <label for="tpWhere">Where did you see it</label><input id="tpWhere" placeholder="Platform 3, Dadar station"/>
+   <div class="row"><div><label for="tpWhen">When</label><input id="tpWhen" placeholder="Today 6 pm"/></div><div><label for="tpPhone">Your phone (optional, private)</label><input id="tpPhone" inputmode="tel"/></div></div>
+   <label for="tpNote">What did you see</label><input id="tpNote"/>
+   <div class="row" style="margin-top:8px"><button id="tpSend" class="sm">Send tip</button><button id="tpGps" class="ghost sm">I'm there now (send my location)</button></div><div class="tiny" id="tpOut"></div>`}</div>
   <div class="warnbox">Never pay before you see the item. Meet in a public place or a police station.</div>${shareKit(a)}</div></div>`;
+  const send=async gps=>{const where=S('tpWhere').value.trim();let pos=null;
+    if(gps) pos=await new Promise(r=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>r({lat:p.coords.latitude,lng:p.coords.longitude}),()=>r(null),{timeout:10000}):r(null));
+    if(!where&&!pos){S('tpOut').textContent='Please say where you saw it.';return}
+    const t={id:uid('t'),adId:a.id,where:where||'Shared location',when:S('tpWhen').value.trim(),note:S('tpNote').value.trim(),phone:S('tpPhone').value.trim(),t:Date.now(),...(pos||{})};
+    const ok=await Cloud.addTip(t);
+    const c=a.caseId&&CASES[a.caseId];if(c){c.tipIds=c.tipIds||[];c.tipIds.push(t.id);let loc=pos||await geocode(t.where,c.p);if(loc){await addTipToCase(c,{lat:loc.lat,lng:loc.lng,label:t.where,rel:.3,note:t.note,t:t.t,src:'Tip from your poster'});saveCase(c)}}
+    S('tpOut').innerHTML=`<p class="small" style="color:var(--ok)">Thank you. ${ok?'The owner will see your tip and their map will update.':'Please also send it on WhatsApp so the owner gets it.'}</p>${ok?'':`<a href="https://wa.me/${CONFIG.WHATSAPP}?text=${encodeURIComponent('FindLost TIP for "'+a.title+'" (id '+a.id+'): seen at '+t.where+' '+t.when+'. '+t.note)}" target="_blank" rel="noopener"><button class="ghost sm">Send on WhatsApp</button></a>`}`};
+  S('tpSend')?.addEventListener('click',()=>send(false));S('tpGps')?.addEventListener('click',()=>send(true));
   bindShare(S('adOne'),a);
 }
 /* poster */
@@ -1067,8 +1146,8 @@ let TEAM_CASES={};
 S('teamCase').addEventListener('change',()=>teamOpen(S('teamCase').value));
 async function teamOpen(id){
   const c=TEAM_CASES[id];if(!c) return;mlog(`──────── team: open case ${id} ────────`);
-  const ctx=await context(c.p);let ps=await simulate(c.p,ctx);ps=applyExpert(ps,c.expert);for(const k of c.checks) ps=applyCheck(ps,k);
-  const res=rank(c.p,ctx,ps);TLIVE={c,ctx,ps,res};draw(ps,ctx,res,c.checks);fitTo(c.p,res);renderTeamCase();
+  const ctx=await context(c.p);let ps=await simulate(c.p,ctx);ps=applyExpert(ps,c.expert);for(const t of c.tips||[]) ps=applyTip(ps,t);for(const k of c.checks) ps=applyCheck(ps,k);
+  const res=await landCheck(rank(c.p,ctx,ps),ctx);TLIVE={c,ctx,ps,res};draw(ps,ctx,res,c.checks);fitTo(c.p,res);renderTeamCase();
 }
 function renderTeamCase(){
   const {c,res}=TLIVE;
@@ -1082,24 +1161,30 @@ function renderTeamCase(){
   <div class="row"><div><label for="frSpot">Spot</label><select id="frSpot">${res.peaks.map((x,i)=>`<option value="${i}">#${x.rank} ${esc(x.label)}</option>`).join('')}</select></div><div><label for="frPod">How well searched</label><select id="frPod"><option value="0.5">Quick look (POD 0.5)</option><option value="0.7">Normal (POD 0.7)</option><option value="0.9">Thorough, with staff (POD 0.9)</option></select></div></div>
   <label for="frNote">Note for the owner</label><input id="frNote" placeholder="Checked with the station master. Not logged yet. Will recheck tomorrow."/>
   <button id="tmReport" style="margin-top:8px">Add field report</button>
+  <h3 style="margin-top:16px">Tip from groups or calls</h3>
+  <div class="row"><div><label for="ttWhere">Where seen</label><input id="ttWhere" placeholder="Matunga bus depot"/></div><div><label for="ttRel">How sure</label><select id="ttRel"><option value="0.3">Unconfirmed</option><option value="0.6">With photo or detail</option><option value="0.9">Confirmed by police or staff</option></select></div></div>
+  <input id="ttNote" placeholder="Source and note, e.g. Reply in Dadar residents WhatsApp group" style="margin-top:6px"/><button id="tmTip" style="margin-top:8px">Add tip</button>
   <h3 style="margin-top:16px">Timeline</h3><div class="tl">${c.timeline.slice(-12).reverse().map(t=>`<div><b>${esc(t.who)}</b> <span class="muted tiny">${timeAgo(t.t)}</span><br>${esc(t.msg)}</div>`).join('')}</div>
   <div id="modBox"></div>`;
   S('teamCaseBox').querySelectorAll('input[type=range]').forEach(r=>r.addEventListener('input',()=>{const i=r.dataset.wt??r.dataset.wa;S((r.dataset.wt!==undefined?'wtv':'wav')+i).textContent=r.value}));
-  S('tmApply').addEventListener('click',teamApply);S('tmReport').addEventListener('click',teamReport);
+  S('tmApply').addEventListener('click',teamApply);
+  S('tmTip').addEventListener('click',async()=>{const w=S('ttWhere').value.trim();if(!w){toast('Type where it was seen');return}const loc=await geocode(w,TLIVE.c.p);if(!loc){toast('Place not found, try a landmark');return}
+    const tip={...loc,label:w,rel:+S('ttRel').value,note:S('ttNote').value.trim(),t:Date.now(),src:'FindLost team'};await addTipToCase(TLIVE.c,tip);TLIVE.ps=applyTip(TLIVE.ps,tip);
+    TLIVE.res=await landCheck(rank(TLIVE.c.p,TLIVE.ctx,TLIVE.ps),TLIVE.ctx,true);teamSave(TLIVE.c);draw(TLIVE.ps,TLIVE.ctx,TLIVE.res,TLIVE.c.checks);renderTeamCase();toast('Tip added')});S('tmReport').addEventListener('click',teamReport);
   S('tmDD').addEventListener('click',()=>{c.plan='deepdive';c.timeline.push({t:Date.now(),who:'FindLost team',msg:'Deep Dive started. An analyst is now on your case.'});teamSave(c);renderTeamCase()});
   renderModeration();
 }
 function teamSave(c){c.updated=Date.now();TEAM_CASES[c.id]=c;if(CASES[c.id]){CASES[c.id]=c;local.set('sl_cases3',CASES)}Cloud.saveCase(c)}
-function teamApply(){
+async function teamApply(){
   const {c,res,ctx}=TLIVE;c.expert=c.expert||[];
   res.peaks.slice(0,6).forEach((x,i)=>{const wt=+S('teamCaseBox').querySelector(`[data-wt="${i}"]`).value,wa=+S('teamCaseBox').querySelector(`[data-wa="${i}"]`).value;c.expert=c.expert.filter(y=>hav(y.lat,y.lng,x.lat,x.lng)>=.15);if(wt!==1||wa!==1) c.expert.push({lat:x.lat,lng:x.lng,label:x.label,wt,wa})});
   TLIVE.ps=applyExpert(TLIVE.ps,c.expert.filter(e=>!e.applied));c.expert.forEach(e=>e.applied=1);
-  TLIVE.res=rank(c.p,ctx,TLIVE.ps);c.timeline.push({t:Date.now(),who:'FindLost analyst',msg:'Added expert judgement to the map. Spots re-ranked.'});teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Expert weights applied');
+  TLIVE.res=await landCheck(rank(c.p,ctx,TLIVE.ps),ctx,true);c.timeline.push({t:Date.now(),who:'FindLost analyst',msg:'Added expert judgement to the map. Spots re-ranked.'});teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Expert weights applied');
 }
-function teamReport(){
+async function teamReport(){
   const {c,res,ctx}=TLIVE,x=res.peaks[+S('frSpot').value],pod=+S('frPod').value,note=S('frNote').value.trim();
   const chk={lat:x.lat,lng:x.lng,r:.25,pod,label:x.label,t:Date.now(),by:'Agent'};TLIVE.ps=applyCheck(TLIVE.ps,chk);c.checks.push(chk);
-  c.timeline.push({t:Date.now(),who:'FindLost agent',msg:`Searched ${x.label} — not found.${note?' '+note:''}`});TLIVE.res=rank(c.p,ctx,TLIVE.ps);teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Field report added');
+  c.timeline.push({t:Date.now(),who:'FindLost agent',msg:`Searched ${x.label} — not found.${note?' '+note:''}`});TLIVE.res=await landCheck(rank(c.p,ctx,TLIVE.ps),ctx,true);teamSave(c);draw(TLIVE.ps,ctx,TLIVE.res,c.checks);renderTeamCase();toast('Field report added');
 }
 async function renderModeration(){
   const box=S('modBox');if(!box) return;

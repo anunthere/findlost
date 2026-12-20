@@ -45,3 +45,16 @@ create or replace view outcome_stats as
          count(*) filter (where data->>'status' in ('found','closed'))   as total
   from cases group by 1,2;
 grant select on outcome_stats to anon, authenticated;
+
+-- Tips: anyone who sees a poster can send a sighting; only the poster's owner and the team can read them
+create table if not exists tips (
+  id text primary key,
+  ad_id text references ads(id) on delete cascade,
+  data jsonb not null,
+  created_at timestamptz default now()
+);
+alter table tips enable row level security;
+create policy "anyone can send a tip" on tips for insert with check (true);
+create policy "ad owner or admin reads tips" on tips for select
+  using (is_admin() or exists (select 1 from ads where ads.id = tips.ad_id and ads.owner = auth.uid()));
+grant insert on tips to anon;
